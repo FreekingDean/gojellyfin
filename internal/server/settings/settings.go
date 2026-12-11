@@ -8,6 +8,7 @@ import (
 
 	"github.com/FreekingDean/gojellyfin/internal/env"
 	"github.com/FreekingDean/gojellyfin/internal/prank"
+	"github.com/FreekingDean/gojellyfin/internal/resolution"
 	"github.com/FreekingDean/gojellyfin/internal/server/api"
 	"github.com/FreekingDean/gojellyfin/internal/server/apiutil"
 	"github.com/FreekingDean/gojellyfin/internal/shelves"
@@ -24,14 +25,20 @@ type Pranks interface {
 	Name(ctx context.Context, override prank.Override) (string, error)
 }
 
+type Limits interface {
+	HDOnly(ctx context.Context) (bool, error)
+	SetHDOnly(ctx context.Context, on bool) error
+}
+
 type Server struct {
 	environment env.Config
 	shelves     Shelves
 	pranks      Pranks
+	limits      Limits
 }
 
-func New(environment env.Config, shelves *shelves.Service, pranks *prank.Service) *Server {
-	return &Server{environment: environment, shelves: shelves, pranks: pranks}
+func New(environment env.Config, shelves *shelves.Service, pranks *prank.Service, limits *resolution.Service) *Server {
+	return &Server{environment: environment, shelves: shelves, pranks: pranks, limits: limits}
 }
 
 func (s *Server) GoJellyfinListSettings(
@@ -140,4 +147,31 @@ func (s *Server) GoJellyfinUpdatePlaybackOverride(
 	}
 
 	return api.GoJellyfinUpdatePlaybackOverride204Response{}, nil
+}
+
+func (s *Server) GoJellyfinGetHdOnly(
+	ctx context.Context,
+	_ api.GoJellyfinGetHdOnlyRequestObject,
+) (api.GoJellyfinGetHdOnlyResponseObject, error) {
+	on, err := s.limits.HDOnly(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return api.GoJellyfinGetHdOnly200JSONResponse{Enabled: on}, nil
+}
+
+func (s *Server) GoJellyfinUpdateHdOnly(
+	ctx context.Context,
+	request api.GoJellyfinUpdateHdOnlyRequestObject,
+) (api.GoJellyfinUpdateHdOnlyResponseObject, error) {
+	if request.Body == nil {
+		return api.GoJellyfinUpdateHdOnly400JSONResponse{Message: "no request body"}, nil
+	}
+
+	if err := s.limits.SetHDOnly(ctx, request.Body.Enabled); err != nil {
+		return nil, err
+	}
+
+	return api.GoJellyfinUpdateHdOnly204Response{}, nil
 }

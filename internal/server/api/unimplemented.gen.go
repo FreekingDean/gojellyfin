@@ -287,6 +287,14 @@ func (Unimplemented) GoJellyfinUpdateChannel(ctx context.Context, request GoJell
 	return nil, ErrNotImplemented
 }
 
+func (Unimplemented) GoJellyfinGetHdOnly(ctx context.Context, request GoJellyfinGetHdOnlyRequestObject) (GoJellyfinGetHdOnlyResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GoJellyfinUpdateHdOnly(ctx context.Context, request GoJellyfinUpdateHdOnlyRequestObject) (GoJellyfinUpdateHdOnlyResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (Unimplemented) GoJellyfinGetHealth(ctx context.Context, request GoJellyfinGetHealthRequestObject) (GoJellyfinGetHealthResponseObject, error) {
 	return nil, ErrNotImplemented
 }

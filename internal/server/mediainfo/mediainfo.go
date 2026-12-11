@@ -12,6 +12,7 @@ import (
 	"github.com/FreekingDean/gojellyfin/internal/channels"
 	"github.com/FreekingDean/gojellyfin/internal/items"
 	"github.com/FreekingDean/gojellyfin/internal/prank"
+	"github.com/FreekingDean/gojellyfin/internal/resolution"
 	"github.com/FreekingDean/gojellyfin/internal/server/api"
 	"github.com/FreekingDean/gojellyfin/internal/server/apiutil"
 	"github.com/FreekingDean/gojellyfin/internal/server/dto"
@@ -24,7 +25,12 @@ type Pranks interface {
 	Start(ctx context.Context) (int64, error)
 }
 
+type Limits interface {
+	HDOnly(ctx context.Context) (bool, error)
+}
+
 type Server struct {
+	limits   Limits
 	channels Channels
 	policies dto.Access
 	items    *items.Service
@@ -32,8 +38,11 @@ type Server struct {
 	pranks   Pranks
 }
 
-func New(items *items.Service, policies dto.Access, sessions *sessions.Service, channels *channels.Service, pranks *prank.Service) *Server {
+func New(items *items.Service, policies dto.Access, sessions *sessions.Service, channels *channels.Service, pranks *prank.Service, limits *resolution.Service) *Server {
 	server := &Server{items: items, policies: policies, sessions: sessions}
+	if limits != nil {
+		server.limits = limits
+	}
 	if pranks != nil {
 		server.pranks = pranks
 	}
@@ -122,6 +131,11 @@ func (s *Server) itemInfo(ctx context.Context, viewer items.Viewer, itemID uuid.
 	}
 
 	can := capabilities(question.profile)
+	if s.limits != nil {
+		if can.HDOnly, err = s.limits.HDOnly(ctx); err != nil {
+			return api.PlaybackInfoResponse{}, err
+		}
+	}
 	plan, err := s.items.SourceFor(ctx, played, can)
 	if errors.Is(err, items.ErrNoSource) || errors.Is(err, items.ErrNoPlayable) {
 		log.Printf("nothing to play for %s: %v", item.Name, err)

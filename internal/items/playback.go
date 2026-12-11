@@ -31,6 +31,7 @@ type Capabilities struct {
 	Conditions   []Condition
 	Audio        []Profile
 	AudioEncodes []string
+	HDOnly       bool
 }
 
 type Change int
@@ -151,6 +152,12 @@ func (s *Service) SourceFor(ctx context.Context, item *Item, can Capabilities) (
 	planned, costly := can.plan, Change.EncodesVideo
 	if IsAudio(item) {
 		planned, costly = can.soundPlan, Change.EncodesAudio
+	} else if can.HDOnly {
+		hd := slices.DeleteFunc(slices.Clone(ordered), AboveHD)
+		if len(hd) == 0 {
+			return s.downscaled(ordered, can)
+		}
+		ordered = hd
 	}
 
 	var encode *Plan
@@ -171,6 +178,27 @@ func (s *Service) SourceFor(ctx context.Context, item *Item, can Capabilities) (
 	}
 
 	return Plan{}, ErrNoPlayable
+}
+
+func (s *Service) downscaled(sources []*MediaSource, can Capabilities) (Plan, error) {
+	for _, source := range sources {
+		if !s.encodable(source) {
+			continue
+		}
+		if plan := can.encoded(source); plan.Change.Available() {
+			plan.because(ReasonResolution)
+
+			return plan, nil
+		}
+	}
+
+	return Plan{}, ErrNoPlayable
+}
+
+func (c Capabilities) encoded(source *MediaSource) Plan {
+	audio := AudioCodec(source)
+
+	return c.encodePlan(Plan{Source: source, Container: Container(source), AudioCodec: audio}, audio)
 }
 
 func (c Capabilities) plan(source *MediaSource) Plan {
@@ -418,6 +446,15 @@ func Height(source *MediaSource) int32 {
 	return 0
 }
 
+func AboveHD(source *MediaSource) bool {
+	picture := Picture(source)
+	if picture == nil || deref(picture.Height) <= transcode.MaxHeight {
+		return false
+	}
+
+	return picture.Width == nil || *picture.Width > transcode.MaxWidth
+}
+
 func HDRTransfer(source *MediaSource) string {
 	picture := stream(source, streammodel.KindVideo)
 	if picture == nil {
@@ -463,8 +500,7 @@ func (s *Service) Encoded(plan Plan, can Capabilities) Plan {
 		return plan
 	}
 
-	audio := AudioCodec(plan.Source)
-	encoded := can.encodePlan(Plan{Source: plan.Source, Container: Container(plan.Source), AudioCodec: audio}, audio)
+	encoded := can.encoded(plan.Source)
 	if !encoded.Change.Available() {
 		return plan
 	}
