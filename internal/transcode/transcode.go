@@ -50,7 +50,7 @@ const (
 	VideoContainer = "mp4"
 	VideoCodec     = "h264"
 	MaxHeight      = 1080
-	maxWidth       = MaxHeight * 16 / 9
+	MaxWidth       = MaxHeight * 16 / 9
 	keyframeSecs   = 2
 	maxFrameRate   = 30
 	TransferPQ     = "smpte2084"
@@ -153,7 +153,7 @@ func (s Spec) videoEncode() []string {
 	if s.MaxHeight > 0 {
 		height = min(s.MaxHeight, height)
 	}
-	width := min(height*16/9, maxWidth)
+	width := min(height*16/9, MaxWidth)
 
 	filters := []string{"bwdif=mode=send_frame:deint=interlaced"}
 	if s.Transfer != "" {

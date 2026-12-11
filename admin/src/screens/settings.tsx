@@ -195,6 +195,8 @@ export function Settings() {
         </div>
       </Card>
 
+      <Resolution />
+
       <Override />
 
       <div class="grid two spaced">
@@ -275,6 +277,63 @@ function local(stamp: string | null | undefined): string {
 
 function stamped(value: string): string | undefined {
   return value ? new Date(value).toISOString() : undefined;
+}
+
+function Resolution() {
+  const [on, setOn] = useState<boolean | undefined>(mock.mocked ? false : undefined);
+  const [failure, setFailure] = useState('');
+
+  async function load() {
+    const { data } = await api.GET('/GoJellyfin/HdOnly');
+    if (!data) {
+      setFailure('The resolution limit could not be loaded.');
+      return;
+    }
+    setOn(data.Enabled);
+  }
+
+  useEffect(() => {
+    if (!mock.mocked) {
+      void load();
+    }
+  }, []);
+
+  if (on === undefined) {
+    return <Card title="Resolution">{failure ? <p class="failure">{failure}</p> : <p class="muted">Loading…</p>}</Card>;
+  }
+
+  async function save(next: boolean) {
+    if (mock.mocked) {
+      setOn(next);
+      return;
+    }
+    const { response, error } = await api.PUT('/GoJellyfin/HdOnly', { body: { Enabled: next } });
+    if (response.ok) {
+      notify(next ? '4K is off. Plays started from now on use a 1080p copy.' : '4K is back on. Plays started from now on pick the best copy again.');
+    } else {
+      refused(error, 'The resolution limit could not be saved.');
+    }
+    await load();
+  }
+
+  return (
+    <Card class="resolution">
+      <header class="cardhead">
+        <span class="line">
+          <b>Resolution</b> <Pill tone={on ? 'ok' : 'off'}>{on ? '1080p only' : '4K allowed'}</Pill>
+        </span>
+      </header>
+      <label class="check">
+        <input type="checkbox" checked={on} onChange={(event) => void save(event.currentTarget.checked)} />
+        <span>
+          <span class="line">Turn off 4K for everyone</span>
+          <span class="line small muted">
+            Every movie and episode plays a copy at 1080p or below when it has one. A title held only in 4K is encoded down to 1080p if the encode ceiling allows it (TRANSCODER_MAX_SOURCE_HEIGHT), and otherwise cannot be played. Music and channels are unaffected.
+          </span>
+        </span>
+      </label>
+    </Card>
+  );
 }
 
 function Override() {

@@ -30,6 +30,7 @@ import (
 	"github.com/FreekingDean/gojellyfin/internal/quickconnect"
 	"github.com/FreekingDean/gojellyfin/internal/reports"
 	"github.com/FreekingDean/gojellyfin/internal/requests"
+	"github.com/FreekingDean/gojellyfin/internal/resolution"
 	"github.com/FreekingDean/gojellyfin/internal/segments"
 	"github.com/FreekingDean/gojellyfin/internal/server"
 	"github.com/FreekingDean/gojellyfin/internal/sessions"
@@ -64,6 +65,7 @@ var serverModules = fx.Options(
 	notify.Module,
 	playlists.Module,
 	prank.Module,
+	resolution.Module,
 	probe.Module,
 	segments.Module,
 	quickconnect.Module,

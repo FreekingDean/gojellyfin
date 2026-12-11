@@ -116,7 +116,7 @@ func newPlaybackFixture(t *testing.T) *playbackFixture {
 	fixture := &playbackFixture{
 		client:   client,
 		sessions: sessionService,
-		info:     mediainfo.New(itemService, allLibraries{}, sessionService, nil, nil),
+		info:     mediainfo.New(itemService, allLibraries{}, sessionService, nil, nil, nil),
 		streams:  stream.New(sessionService, itemService, filesystem.New(config), transcode.NewEncoder(2, 0), reports.New(client, nil), nil, nil),
 		items:    itemService,
 		library:  library.ID,
