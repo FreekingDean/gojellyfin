@@ -131,7 +131,7 @@ func (s *Server) itemInfo(ctx context.Context, viewer items.Viewer, itemID uuid.
 	}
 
 	can := capabilities(question.profile)
-	if s.limits != nil {
+	if s.limits != nil && !standsIn {
 		if can.HDOnly, err = s.limits.HDOnly(ctx); err != nil {
 			return api.PlaybackInfoResponse{}, err
 		}
