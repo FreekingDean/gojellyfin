@@ -34,7 +34,7 @@ RUN GOARCH=$TARGETARCH go build \
       -ldflags "-X $STAMP.buildVersion=$VERSION -X $STAMP.buildCommit=$COMMIT -X $STAMP.buildDate=$DATE" \
       -o /out/ ./cmd/gojellyfin
 
-FROM arigaio/atlas:1.4.3 AS atlas
+FROM arigaio/atlas:1.4.4 AS atlas
 
 FROM alpine:3.25
 
