@@ -321,6 +321,40 @@
           }
         ]
       }
+    }, "/GoJellyfin/Jobs": {
+      "get": {
+        "tags": [
+          "ScheduledTasks"
+        ],
+        "summary": "Says how many runs of every job are open, how many failed lately, and how much work waits on each queue.",
+        "operationId": "GoJellyfinGetJobActivity",
+        "responses": {
+          "200": {
+            "description": "Every job and every queue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobActivity"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "CustomAuthentication": [
+              "DefaultAuthorization",
+              "RequiresElevation"
+            ]
+          }
+        ]
+      }
     }, "/GoJellyfin/MyRequests": {
       "get": {
         "tags": [
@@ -48515,6 +48549,94 @@
           "Off"
         ],
         "description": "Ok works, Warn works with something to look at, Bad does not work, Off is not configured."
+      }, "JobActivity": {
+        "type": "object",
+        "required": [
+          "Enabled",
+          "Jobs",
+          "Queues"
+        ],
+        "properties": {
+          "Enabled": {
+            "type": "boolean",
+            "description": "Whether the server is told where Temporal is. Without it nothing runs and both lists are empty."
+          },
+          "Jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobCounts"
+            }
+          },
+          "Queues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobQueue"
+            }
+          }
+        }
+      }, "JobCounts": {
+        "type": "object",
+        "required": [
+          "Name",
+          "Description",
+          "Queue",
+          "Startable",
+          "Running",
+          "Failed"
+        ],
+        "properties": {
+          "Name": {
+            "type": "string"
+          },
+          "Description": {
+            "type": "string"
+          },
+          "Queue": {
+            "type": "string"
+          },
+          "Startable": {
+            "type": "boolean",
+            "description": "Whether a person may start it, rather than it only being enqueued by another job."
+          },
+          "Running": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Runs not yet finished, whether a worker holds them or they wait on the queue."
+          },
+          "Failed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Runs that failed or timed out in the last day, after every retry."
+          }
+        }
+      }, "JobQueue": {
+        "type": "object",
+        "required": [
+          "Name",
+          "Workers"
+        ],
+        "properties": {
+          "Name": {
+            "type": "string"
+          },
+          "Workers": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Workers polling the queue for activities."
+          },
+          "Waiting": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Activities waiting for a worker, as Temporal estimates it. Absent when the server reports no statistics."
+          },
+          "OldestSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "How long the oldest waiting activity has waited."
+          }
+        }
       }, "LiveChannel": {
         "type": "object",
         "required": [

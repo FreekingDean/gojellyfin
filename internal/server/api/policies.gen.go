@@ -215,6 +215,7 @@ var OperationPolicies = map[string][]string{
 	"GoJellyfinFileReport":                {"DefaultAuthorization"},
 	"GoJellyfinGetHdOnly":                 {"DefaultAuthorization", "RequiresElevation"},
 	"GoJellyfinGetHealth":                 {"DefaultAuthorization", "RequiresElevation"},
+	"GoJellyfinGetJobActivity":            {"DefaultAuthorization", "RequiresElevation"},
 	"GoJellyfinGetPlaybackOverride":       {"DefaultAuthorization", "RequiresElevation"},
 	"GoJellyfinGetSource":                 {"DefaultAuthorization", "RequiresElevation"},
 	"GoJellyfinListChannels":              {"DefaultAuthorization", "LiveTvManagement"},
