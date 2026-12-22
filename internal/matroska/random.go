@@ -1,0 +1,166 @@
+package matroska
+
+import (
+	"bytes"
+	"errors"
+	"io"
+)
+
+const (
+	idBlockGroup  = 0xA0
+	idBlock       = 0xA1
+	idSimpleBlock = 0xA3
+	codecAVC      = "V_MPEG4/ISO/AVC"
+	codecHEVC     = "V_MPEGH/ISO/HEVC"
+	headerPeek    = 16
+	blockPeek     = 16 * 1024
+	lacingFlags   = 0x06
+	avcIDR        = 5
+	avcSlice      = 1
+	hevcFirstIRAP = 16
+	hevcLastIRAP  = 21
+	hevcFirstNon  = 32
+)
+
+type cue struct {
+	time     uint64
+	cluster  uint64
+	relative uint64
+	video    bool
+}
+
+func (s *segment) startsCleanly(at cue) (bool, error) {
+	lengthSize := s.lengthSize()
+	if lengthSize == 0 || at.relative == 0 {
+		return true, nil
+	}
+
+	head, err := s.r.peek(s.start+int64(at.cluster), headerPeek)
+	if err != nil {
+		return false, err
+	}
+	cluster, err := newReader(bytes.NewReader(head)).header()
+	if err != nil {
+		return true, nil
+	}
+
+	block, err := s.r.peek(s.start+int64(at.cluster)+(cluster.data-cluster.offset)+int64(at.relative), blockPeek)
+	if err != nil {
+		return false, err
+	}
+	frame, ok := frameData(block)
+	if !ok {
+		return true, nil
+	}
+
+	return random(frame, s.codec, lengthSize), nil
+}
+
+func (s *segment) lengthSize() int {
+	switch {
+	case s.codec == codecAVC && len(s.private) > 4:
+		return int(s.private[4]&3) + 1
+	case s.codec == codecHEVC && len(s.private) > 21:
+		return int(s.private[21]&3) + 1
+	default:
+		return 0
+	}
+}
+
+func frameData(block []byte) ([]byte, bool) {
+	r := newReader(bytes.NewReader(block))
+	element, err := r.header()
+	if err != nil {
+		return nil, false
+	}
+	if element.id == idBlockGroup {
+		element, err = firstBlock(r, element)
+		if err != nil {
+			return nil, false
+		}
+	}
+	if element.id != idSimpleBlock && element.id != idBlock {
+		return nil, false
+	}
+	if _, _, err := r.vint(false); err != nil {
+		return nil, false
+	}
+	at := int(r.at) + 3
+	if at > len(block) || block[at-1]&lacingFlags != 0 {
+		return nil, false
+	}
+
+	return block[at:], true
+}
+
+func firstBlock(r *reader, group header) (header, error) {
+	errFound := errors.New("found")
+	var block header
+	err := r.children(group, func(child header) error {
+		if child.id == idBlock {
+			block = child
+
+			return errFound
+		}
+
+		return nil
+	})
+	if errors.Is(err, errFound) {
+		return block, nil
+	}
+
+	return header{}, errors.Join(err, errMalformed)
+}
+
+func random(frame []byte, codec string, lengthSize int) bool {
+	for len(frame) > lengthSize {
+		var size uint64
+		for _, b := range frame[:lengthSize] {
+			size = size<<8 | uint64(b)
+		}
+		nal := frame[lengthSize]
+		if clean, decided := randomAccess(nal, codec); decided {
+			return clean
+		}
+		if size > uint64(len(frame)-lengthSize) {
+			return true
+		}
+		frame = frame[lengthSize+int(size):]
+	}
+
+	return true
+}
+
+func randomAccess(nal byte, codec string) (bool, bool) {
+	if codec == codecHEVC {
+		kind := nal >> 1 & 0x3f
+		if kind >= hevcFirstNon {
+			return false, false
+		}
+
+		return kind >= hevcFirstIRAP && kind <= hevcLastIRAP, true
+	}
+
+	switch nal & 0x1f {
+	case avcIDR:
+		return true, true
+	case avcSlice:
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+func (r *reader) peek(offset int64, n int) ([]byte, error) {
+	if _, err := r.file.Seek(offset, io.SeekStart); err != nil {
+		return nil, err
+	}
+	r.at = -1
+	buf := make([]byte, n)
+	read, err := io.ReadFull(r.file, buf)
+	if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+		err = nil
+	}
+
+	return buf[:read], err
+}
