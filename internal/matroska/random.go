@@ -14,6 +14,8 @@ const (
 	codecHEVC     = "V_MPEGH/ISO/HEVC"
 	headerPeek    = 16
 	blockPeek     = 16 * 1024
+	blockGrowth   = 8
+	blockLimit    = 8 << 20
 	lacingFlags   = 0x06
 	avcIDR        = 5
 	avcSlice      = 1
@@ -44,16 +46,23 @@ func (s *segment) startsCleanly(at cue) (bool, error) {
 		return true, nil
 	}
 
-	block, err := s.r.peek(s.start+int64(at.cluster)+(cluster.data-cluster.offset)+int64(at.relative), blockPeek)
-	if err != nil {
-		return false, err
+	offset := s.start + int64(at.cluster) + (cluster.data - cluster.offset) + int64(at.relative)
+	for size := blockPeek; ; size *= blockGrowth {
+		block, err := s.r.peek(offset, size)
+		if err != nil {
+			return false, err
+		}
+		frame, whole, ok := frameData(block)
+		if !ok {
+			return true, nil
+		}
+		if clean, decided := random(frame, s.codec, lengthSize); decided {
+			return clean, nil
+		}
+		if whole || len(block) < size || size >= blockLimit {
+			return true, nil
+		}
 	}
-	frame, ok := frameData(block)
-	if !ok {
-		return true, nil
-	}
-
-	return random(frame, s.codec, lengthSize), nil
 }
 
 func (s *segment) lengthSize() int {
@@ -67,30 +76,34 @@ func (s *segment) lengthSize() int {
 	}
 }
 
-func frameData(block []byte) ([]byte, bool) {
+func frameData(block []byte) ([]byte, bool, bool) {
 	r := newReader(bytes.NewReader(block))
 	element, err := r.header()
 	if err != nil {
-		return nil, false
+		return nil, false, false
 	}
 	if element.id == idBlockGroup {
 		element, err = firstBlock(r, element)
 		if err != nil {
-			return nil, false
+			return nil, false, false
 		}
 	}
 	if element.id != idSimpleBlock && element.id != idBlock {
-		return nil, false
+		return nil, false, false
 	}
 	if _, _, err := r.vint(false); err != nil {
-		return nil, false
+		return nil, false, false
 	}
 	at := int(r.at) + 3
 	if at > len(block) || block[at-1]&lacingFlags != 0 {
-		return nil, false
+		return nil, false, false
+	}
+	whole := element.sized() && element.end() <= int64(len(block))
+	if whole {
+		block = block[:element.end()]
 	}
 
-	return block[at:], true
+	return block[at:], whole, true
 }
 
 func firstBlock(r *reader, group header) (header, error) {
@@ -112,23 +125,22 @@ func firstBlock(r *reader, group header) (header, error) {
 	return header{}, errors.Join(err, errMalformed)
 }
 
-func random(frame []byte, codec string, lengthSize int) bool {
+func random(frame []byte, codec string, lengthSize int) (bool, bool) {
 	for len(frame) > lengthSize {
 		var size uint64
 		for _, b := range frame[:lengthSize] {
 			size = size<<8 | uint64(b)
 		}
-		nal := frame[lengthSize]
-		if clean, decided := randomAccess(nal, codec); decided {
-			return clean
+		if clean, decided := randomAccess(frame[lengthSize], codec); decided {
+			return clean, true
 		}
 		if size > uint64(len(frame)-lengthSize) {
-			return true
+			return false, false
 		}
 		frame = frame[lengthSize+int(size):]
 	}
 
-	return true
+	return false, false
 }
 
 func randomAccess(nal byte, codec string) (bool, bool) {
