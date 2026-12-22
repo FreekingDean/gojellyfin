@@ -145,12 +145,14 @@ function InFlight({ activity }: { activity: Activity }) {
             </div>
             <p class={queue.workers === 0 ? 'failure small' : 'muted small'}>
               {queue.workers === 0
-                ? 'No worker serves this queue, so nothing on it will run.'
-                : queue.oldest
-                  ? 'The oldest has waited ' + waited(queue.oldest) + '.'
-                  : queue.waiting === undefined
-                    ? 'Temporal reports no backlog for this queue.'
-                    : 'Nothing is waiting.'}
+                ? 'No worker has polled this queue in the last few minutes.'
+                : queue.waiting === undefined
+                  ? 'Temporal reports no backlog for this queue.'
+                  : queue.waiting === 0
+                    ? 'Nothing is waiting.'
+                    : queue.oldest
+                      ? 'The oldest has waited ' + waited(queue.oldest) + '.'
+                      : 'Waiting for a free slot.'}
             </p>
           </Card>
         ))}
@@ -165,6 +167,7 @@ export function Jobs() {
     mock.mocked ? { enabled: true, flights: mock.flights, queues: mock.queues } : undefined,
   );
   const [failure, setFailure] = useState('');
+  const [uncounted, setUncounted] = useState(false);
 
   async function load() {
     if (mock.mocked) {
@@ -176,7 +179,10 @@ export function Jobs() {
       return;
     }
     setJobs(answer);
-    setActivity(inFlight);
+    setUncounted(!inFlight);
+    if (inFlight) {
+      setActivity(inFlight);
+    }
   }
 
   async function run(job: Job, start: boolean) {
@@ -274,6 +280,7 @@ export function Jobs() {
         </table>
       </div>
 
+      {uncounted && <p class="failure spaced">The work in flight could not be counted.</p>}
       {activity?.enabled && <InFlight activity={activity} />}
 
       <p class="muted small">
