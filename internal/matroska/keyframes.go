@@ -26,6 +26,10 @@ const (
 	idCueTime        = 0xB3
 	idCueTrackPos    = 0xB7
 	idCueTrack       = 0xF7
+	idCueClusterPos  = 0xF1
+	idCueRelativePos = 0xF0
+	idCodecID        = 0x86
+	idCodecPrivate   = 0x63A2
 	idCluster        = 0x1F43B675
 
 	videoTrack     = 1
@@ -39,6 +43,8 @@ type segment struct {
 	start   int64
 	scale   uint64
 	video   uint64
+	codec   string
+	private []byte
 	cues    int64
 	seeks   []int64
 	visited map[int64]bool
@@ -176,6 +182,7 @@ func (s *segment) track(entry header) error {
 		return nil
 	}
 	var number, kind uint64
+	var codec, private []byte
 	err := s.r.children(entry, func(field header) error {
 		var err error
 		switch field.id {
@@ -183,12 +190,18 @@ func (s *segment) track(entry header) error {
 			number, err = s.r.uint(field)
 		case idTrackType:
 			kind, err = s.r.uint(field)
+		case idCodecID:
+			codec, err = s.r.payload(field)
+		case idCodecPrivate:
+			private, err = s.r.payload(field)
 		}
 
 		return err
 	})
 	if kind == videoTrack {
 		s.video = number
+		s.codec = string(codec)
+		s.private = private
 	}
 
 	return err
@@ -234,20 +247,31 @@ func (s *segment) keyframes() ([]time.Duration, error) {
 		return nil, ErrNoIndex
 	}
 
-	times := []time.Duration{}
+	var found []cue
 	err = s.r.children(cues, func(point header) error {
 		if point.id != idCuePoint {
 			return nil
 		}
-		at, video, err := s.point(point)
-		if video {
-			times = append(times, time.Duration(at*s.scale))
+		at, err := s.point(point)
+		if at.video {
+			found = append(found, at)
 		}
 
 		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	times := []time.Duration{}
+	for _, at := range found {
+		clean, err := s.startsCleanly(at)
+		if err != nil {
+			return nil, err
+		}
+		if clean {
+			times = append(times, time.Duration(at.time*s.scale))
+		}
 	}
 	if len(times) == 0 {
 		return nil, ErrNoIndex
@@ -257,30 +281,47 @@ func (s *segment) keyframes() ([]time.Duration, error) {
 	return slices.Compact(times), nil
 }
 
-func (s *segment) point(point header) (uint64, bool, error) {
-	var at uint64
-	video := false
+func (s *segment) point(point header) (cue, error) {
+	var at cue
 	err := s.r.children(point, func(field header) error {
 		switch field.id {
 		case idCueTime:
 			var err error
-			at, err = s.r.uint(field)
+			at.time, err = s.r.uint(field)
 
 			return err
 		case idCueTrackPos:
-			return s.r.children(field, func(position header) error {
-				if position.id != idCueTrack {
-					return nil
-				}
-				track, err := s.r.uint(position)
-				video = video || track == s.video
+			position, err := s.position(field)
+			if position.video && !at.video {
+				at.video, at.cluster, at.relative = true, position.cluster, position.relative
+			}
 
-				return err
-			})
+			return err
 		}
 
 		return nil
 	})
 
-	return at, video, err
+	return at, err
+}
+
+func (s *segment) position(field header) (cue, error) {
+	var at cue
+	err := s.r.children(field, func(position header) error {
+		var err error
+		switch position.id {
+		case idCueTrack:
+			var track uint64
+			track, err = s.r.uint(position)
+			at.video = track == s.video
+		case idCueClusterPos:
+			at.cluster, err = s.r.uint(position)
+		case idCueRelativePos:
+			at.relative, err = s.r.uint(position)
+		}
+
+		return err
+	})
+
+	return at, err
 }
