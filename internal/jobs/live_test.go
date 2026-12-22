@@ -405,3 +405,28 @@ func TestLive_StatusOfNothing(t *testing.T) {
 		t.Errorf("the task queue could not be described: %v", err)
 	}
 }
+
+func TestLive_Activity(t *testing.T) {
+	var started atomic.Int64
+	release := make(chan struct{})
+	job := Job{Name: named(t), Run: held(&started, release)}
+	service := live(t, job)
+	ctx := context.Background()
+	t.Cleanup(func() { close(release) })
+
+	for _, title := range []string{"one", "two"} {
+		if err := service.Enqueue(ctx, job.Name, With(ParamTitle, title)); err != nil {
+			t.Fatalf("Enqueue returned %v", err)
+		}
+	}
+
+	eventually(t, "both runs to be counted", func() bool {
+		activity, err := service.Activity(ctx, time.Now().Add(-time.Hour))
+		if err != nil {
+			t.Fatalf("Activity returned %v", err)
+		}
+
+		return len(activity.Jobs) == 1 && activity.Jobs[0].Running == 2 &&
+			len(activity.Queues) == 1 && activity.Queues[0].Workers > 0
+	})
+}

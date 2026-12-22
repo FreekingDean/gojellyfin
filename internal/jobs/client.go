@@ -44,7 +44,8 @@ var (
 )
 
 type Client struct {
-	client client.Client
+	client    client.Client
+	namespace string
 }
 
 func NewClient(config env.Config, traces *tracing.Tracing) (*Client, error) {
@@ -75,7 +76,7 @@ func NewClient(config env.Config, traces *tracing.Tracing) (*Client, error) {
 		return nil, err
 	}
 
-	return &Client{client: connected}, nil
+	return &Client{client: connected, namespace: config.Temporal.Namespace}, nil
 }
 
 func tracer(traces *tracing.Tracing) (interceptor.Interceptor, error) {

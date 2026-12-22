@@ -299,6 +299,10 @@ func (Unimplemented) GoJellyfinGetHealth(ctx context.Context, request GoJellyfin
 	return nil, ErrNotImplemented
 }
 
+func (Unimplemented) GoJellyfinGetJobActivity(ctx context.Context, request GoJellyfinGetJobActivityRequestObject) (GoJellyfinGetJobActivityResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (Unimplemented) GoJellyfinListMyRequests(ctx context.Context, request GoJellyfinListMyRequestsRequestObject) (GoJellyfinListMyRequestsResponseObject, error) {
 	return nil, ErrNotImplemented
 }

@@ -427,23 +427,36 @@ export type Job = {
   title: string;
   does: string;
   state: 'Idle' | 'Running';
+  progress?: number;
   started?: string;
   last?: { at: string; ok: boolean; took: string; error?: string };
 };
 
 export const jobs: Job[] = [
   { name: 'RefreshLibraries', title: 'Refresh libraries', does: 'Reads every downloader and updates what each library holds', state: 'Idle', last: { at: ago(38), ok: true, took: '2 min 10 s' } },
-  { name: 'ProbeFiles', title: 'Probe files', does: 'Reads the streams of every file not yet probed', state: 'Running', started: ago(6), last: { at: ago(DAY), ok: true, took: '41 min' } },
+  { name: 'ProbeFiles', title: 'Probe files', does: 'Reads the streams of every file not yet probed', state: 'Running', progress: 38, started: ago(6), last: { at: ago(DAY), ok: true, took: '41 min' } },
   { name: 'RefreshMetadata', title: 'Refresh metadata', does: 'Identifies titles and fetches artwork for those missing it', state: 'Idle', last: { at: ago(5 * HOUR), ok: false, took: '12 s', error: 'TMDB answered 503 three times' } },
   { name: 'SweepItems', title: 'Sweep removed titles', does: 'Removes titles no downloader reports a file for any more', state: 'Idle', last: { at: ago(DAY), ok: true, took: '3 s' } },
 ];
 
-export type Queue = { name: string; holds: string; waiting: number; running: number };
+export type Flight = { name: string; title: string; queue: string; running: number; failed: number };
+
+export const flights: Flight[] = [
+  { name: 'RefreshLibrary', title: 'Refresh one library', queue: 'gojellyfin-refresh', running: 0, failed: 0 },
+  { name: 'RefreshItem', title: 'Write one title', queue: 'gojellyfin', running: 214, failed: 2 },
+  { name: 'ProbeFile', title: 'Probe one file', queue: 'gojellyfin-probe', running: 1630, failed: 5 },
+  { name: 'RefreshItemMetadata', title: 'Identify one title', queue: 'gojellyfin-metadata', running: 88, failed: 0 },
+  { name: 'DetectSeasonIntros', title: 'Find one season\'s intro', queue: 'gojellyfin-segments', running: 12, failed: 0 },
+];
+
+export type Queue = { name: string; workers: number; waiting?: number; oldest?: number };
 
 export const queues: Queue[] = [
-  { name: 'Refresh', holds: 'Library and downloader listings', waiting: 0, running: 0 },
-  { name: 'Default', holds: 'Per-title refreshes and probes', waiting: 12, running: 4 },
-  { name: 'Metadata', holds: 'Identifies against TMDB', waiting: 3, running: 1 },
+  { name: 'gojellyfin-refresh', workers: 2, waiting: 0 },
+  { name: 'gojellyfin', workers: 2, waiting: 180, oldest: 40 },
+  { name: 'gojellyfin-probe', workers: 2, waiting: 1622, oldest: 1260 },
+  { name: 'gojellyfin-metadata', workers: 2, waiting: 24, oldest: 8 },
+  { name: 'gojellyfin-segments', workers: 2, waiting: 10, oldest: 300 },
 ];
 
 export const temporal = { address: 'temporal-frontend.temporal.svc:7233', namespace: 'gojellyfin' };
