@@ -68,6 +68,10 @@ func (noProvider) Trending(context.Context, items.Kind, int) ([]items.Metadata, 
 	return nil, nil
 }
 
+func (noProvider) Keyworded(context.Context, items.Kind, int, int) ([]items.Metadata, error) {
+	return nil, nil
+}
+
 func (noProvider) Search(context.Context, items.Kind, string) ([]items.Metadata, error) {
 	return nil, nil
 }

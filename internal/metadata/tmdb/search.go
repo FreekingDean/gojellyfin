@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	gotmdb "github.com/cyruzin/golang-tmdb"
+
 	"github.com/FreekingDean/gojellyfin/internal/items"
 	"github.com/FreekingDean/gojellyfin/internal/observability/tracing"
 	itemmodel "github.com/FreekingDean/gojellyfin/internal/store/item"
@@ -41,20 +43,7 @@ func (c *Client) matching(kind items.Kind, term string) ([]listed, error) {
 			return nil, err
 		}
 
-		found := make([]listed, 0, len(shows.Results))
-		for _, result := range shows.Results {
-			found = append(found, listed{
-				id:       result.ID,
-				name:     result.Name,
-				overview: result.Overview,
-				released: result.FirstAirDate,
-				score:    result.VoteAverage,
-				poster:   result.PosterPath,
-				backdrop: result.BackdropPath,
-			})
-		}
-
-		return found, nil
+		return showsListed(shows.Results), nil
 	}
 
 	movies, err := c.api.GetSearchMovies(term, nil)
@@ -62,8 +51,29 @@ func (c *Client) matching(kind items.Kind, term string) ([]listed, error) {
 		return nil, err
 	}
 
-	found := make([]listed, 0, len(movies.Results))
-	for _, result := range movies.Results {
+	return moviesListed(movies.Results), nil
+}
+
+func showsListed(results []gotmdb.TVShowResult) []listed {
+	found := make([]listed, 0, len(results))
+	for _, result := range results {
+		found = append(found, listed{
+			id:       result.ID,
+			name:     result.Name,
+			overview: result.Overview,
+			released: result.FirstAirDate,
+			score:    result.VoteAverage,
+			poster:   result.PosterPath,
+			backdrop: result.BackdropPath,
+		})
+	}
+
+	return found
+}
+
+func moviesListed(results []gotmdb.MovieResult) []listed {
+	found := make([]listed, 0, len(results))
+	for _, result := range results {
 		found = append(found, listed{
 			id:       result.ID,
 			name:     result.Title,
@@ -75,5 +85,5 @@ func (c *Client) matching(kind items.Kind, term string) ([]listed, error) {
 		})
 	}
 
-	return found, nil
+	return found
 }

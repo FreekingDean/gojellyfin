@@ -321,25 +321,26 @@ type available bool
 
 func (a available) Enabled() bool { return bool(a) }
 
-func (a available) Trending(context.Context, items.Kind) ([]discover.Title, error) {
+func (a available) Listed(context.Context, discover.List) ([]discover.Title, error) {
 	return nil, nil
 }
 
 type trendingStub struct {
-	keys   []string
-	failed bool
+	keys    []string
+	keyword int
+	failed  bool
 }
 
 func (t trendingStub) Enabled() bool { return true }
 
-func (t trendingStub) Trending(_ context.Context, kind items.Kind) ([]discover.Title, error) {
-	if t.failed {
+func (t trendingStub) Listed(_ context.Context, list discover.List) ([]discover.Title, error) {
+	if t.failed || list.Keyword != t.keyword {
 		return nil, errors.New("the provider is unreachable")
 	}
 
 	titles := make([]discover.Title, 0, len(t.keys))
 	for _, key := range t.keys {
-		titles = append(titles, discover.Title{Kind: kind, Key: key})
+		titles = append(titles, discover.Title{Kind: list.Kind, Key: key})
 	}
 
 	return titles, nil
@@ -404,6 +405,70 @@ func TestService_TrendingShelves(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestService_HolidayShelves(t *testing.T) {
+	fixture := newFixture(t)
+	ctx := context.Background()
+	key := func(name string) string { return fixture.prefix + ":" + name }
+
+	fixture.movie(t, film{name: "Festive", rating: 7, minutes: 90, genre: "Comedy"})
+	fixture.movie(t, film{name: "Ordinary", rating: 7, minutes: 90, genre: "Comedy"})
+
+	december := time.Date(2026, time.December, 20, 12, 0, 0, 0, time.UTC)
+	tests := []serviceHolidayShelvesCase{
+		{name: "December lists the held titles carrying the keyword", slug: "holiday-movies", now: december, discovery: trendingStub{keys: []string{key("Festive")}, keyword: christmasKeyword}, wantName: "Holiday Movies", want: []string{"Festive"}},
+		{name: "outside December the shelf is left out", slug: "holiday-movies", now: december.AddDate(0, -1, 0), discovery: trendingStub{keys: []string{key("Festive")}, keyword: christmasKeyword}, absent: true},
+		{name: "the trending list is not the keyword's", slug: "holiday-movies", now: december, discovery: trendingStub{keys: []string{key("Festive")}}, absent: true},
+		{name: "shows are a shelf of their own, left out with nothing held", slug: "holiday-shows", now: december, discovery: trendingStub{keys: []string{key("Missing")}, keyword: christmasKeyword}, absent: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, holidayShelf(ctx, fixture, test))
+	}
+}
+
+func holidayShelf(ctx context.Context, fixture *fixture, test serviceHolidayShelvesCase) func(*testing.T) {
+	return func(t *testing.T) {
+		service := newService(fixture.catalogue, test.discovery, stored(test.slug), func() time.Time { return test.now })
+
+		listed, err := service.Shelves(ctx, items.Everyone, fixture.userID)
+		if err != nil {
+			t.Fatalf("failed to list the shelves: %v", err)
+		}
+		if test.absent {
+			if len(listed) != 0 {
+				t.Fatalf("shelves = %v, want none", listed)
+			}
+
+			return
+		}
+		if len(listed) != 1 || listed[0].Name != test.wantName {
+			t.Fatalf("shelves = %v, want %s", listed, test.wantName)
+		}
+
+		latest, err := service.Latest(ctx, listed[0], 20, false)
+		if err != nil {
+			t.Fatalf("failed to read the shelf: %v", err)
+		}
+		got := make([]string, 0, len(latest))
+		for _, entry := range latest {
+			got = append(got, entry.Item.Name)
+		}
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%s = %v, want %v", test.slug, got, test.want)
+		}
+	}
+}
+
+type serviceHolidayShelvesCase struct {
+	name      string
+	slug      string
+	now       time.Time
+	discovery Discovery
+	wantName  string
+	want      []string
+	absent    bool
 }
 
 type serviceTrendingShelvesCase struct {

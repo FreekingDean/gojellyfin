@@ -18,8 +18,9 @@ import (
 type stubbed struct {
 	client *Client
 
-	mutex sync.Mutex
-	asked []string
+	mutex   sync.Mutex
+	asked   []string
+	queries []string
 }
 
 func (s *stubbed) requests() []string {
@@ -27,6 +28,13 @@ func (s *stubbed) requests() []string {
 	defer s.mutex.Unlock()
 
 	return append([]string(nil), s.asked...)
+}
+
+func (s *stubbed) keywordPages() []string {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	return append([]string(nil), s.queries...)
 }
 
 func stub(t *testing.T) *Client {
@@ -42,6 +50,7 @@ func newStub(t *testing.T) *stubbed {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		stubbing.mutex.Lock()
 		stubbing.asked = append(stubbing.asked, request.URL.Path)
+		stubbing.queries = append(stubbing.queries, request.URL.Query().Get("with_keywords")+" "+request.URL.Query().Get("page"))
 		stubbing.mutex.Unlock()
 
 		body, found := details[request.URL.Path]
