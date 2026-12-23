@@ -629,3 +629,57 @@ func editedShelf(ctx context.Context, fixture *fixture, discovery Discovery, now
 		}
 	}
 }
+
+func TestService_Edits_NamesAnEpisodeByItsShow(t *testing.T) {
+	fixture := newFixture(t)
+	ctx := context.Background()
+	december := func() time.Time { return time.Date(2026, time.December, 20, 12, 0, 0, 0, time.UTC) }
+
+	episode := fixture.episode(t, "Snowed In", 2, 7)
+	service := newService(fixture.catalogue, available(true), stored("holiday-shows"), december)
+	if err := service.SaveEdit(ctx, "holiday-shows", Edit{Added: []uuid.UUID{episode}}); err != nil {
+		t.Fatalf("failed to save the edit: %v", err)
+	}
+
+	edited, err := service.Edits(ctx, "holiday-shows", fixture.userID)
+	if err != nil {
+		t.Fatalf("failed to read the edit: %v", err)
+	}
+	want := Picked{ID: episode, Name: "Snowed In", Series: "Invented Show", Season: ptr(int32(2)), Episode: ptr(int32(7))}
+	if len(edited.Added) != 1 || !samePicked(edited.Added[0], want) {
+		t.Errorf("added = %+v, want %+v", edited.Added, want)
+	}
+	if len(edited.Shown) != 1 || !samePicked(edited.Shown[0], want) {
+		t.Errorf("shown = %+v, want %+v", edited.Shown, want)
+	}
+}
+
+func samePicked(got, want Picked) bool {
+	return got.ID == want.ID && got.Name == want.Name && got.Series == want.Series &&
+		*got.Season == *want.Season && *got.Episode == *want.Episode
+}
+
+func (f *fixture) episode(t *testing.T, name string, season, number int32) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+
+	show, err := f.client.Item.Create().SetKind(itemmodel.KindSeries).SetName("Invented Show").SetSortName("invented show").SetKey(f.prefix + ":show").Save(ctx)
+	if err != nil {
+		t.Fatalf("failed to create the show: %v", err)
+	}
+	parent, err := f.client.Item.Create().SetKind(itemmodel.KindSeason).SetName("Season").SetSortName("season").
+		SetKey(f.prefix + ":season").SetParentID(show.ID).SetIndexNumber(season).Save(ctx)
+	if err != nil {
+		t.Fatalf("failed to create the season: %v", err)
+	}
+	record, err := f.client.Item.Create().SetKind(itemmodel.KindEpisode).SetName(name).SetSortName(strings.ToLower(name)).
+		SetKey(f.prefix + ":episode").SetParentID(parent.ID).SetParentIndexNumber(season).SetIndexNumber(number).Save(ctx)
+	if err != nil {
+		t.Fatalf("failed to create %q: %v", name, err)
+	}
+	if err := f.catalogue.SaveMembership(ctx, f.libraryID, f.sourceID, []uuid.UUID{show.ID, parent.ID, record.ID}); err != nil {
+		t.Fatalf("failed to place %q in the library: %v", name, err)
+	}
+
+	return record.ID
+}

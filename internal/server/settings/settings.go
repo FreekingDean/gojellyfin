@@ -136,7 +136,10 @@ func (s *Server) GoJellyfinUpdateShelfTitles(
 func shelfTitles(picked []shelves.Picked) []api.ShelfTitle {
 	titles := make([]api.ShelfTitle, len(picked))
 	for i, title := range picked {
-		titles[i] = api.ShelfTitle{Id: title.ID, Name: title.Name, ProductionYear: title.Year}
+		titles[i] = api.ShelfTitle{Id: title.ID, Name: title.Name, ProductionYear: title.Year, ParentIndexNumber: title.Season, IndexNumber: title.Episode}
+		if title.Series != "" {
+			titles[i].SeriesName = &title.Series
+		}
 	}
 
 	return titles
