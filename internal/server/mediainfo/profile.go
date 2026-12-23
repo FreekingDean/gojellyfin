@@ -1,6 +1,7 @@
 package mediainfo
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -30,9 +31,29 @@ type declaredProfile struct {
 		Conditions []struct {
 			Condition string
 			Property  string
-			Value     string
+			Value     conditionValue
 		}
 	}
+}
+
+type conditionValue string
+
+func (v *conditionValue) UnmarshalJSON(raw []byte) error {
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		*v = conditionValue(text)
+		return nil
+	}
+
+	var literal any
+	if err := json.Unmarshal(raw, &literal); err != nil {
+		return err
+	}
+	if literal != nil {
+		*v = conditionValue(bytes.TrimSpace(raw))
+	}
+
+	return nil
 }
 
 func capabilities(profile api.DeviceProfile) items.Capabilities {
@@ -90,7 +111,7 @@ func (p declaredProfile) conditions() []items.Condition {
 				Codec:    entry.Codec,
 				Property: condition.Property,
 				Verb:     condition.Condition,
-				Value:    condition.Value,
+				Value:    string(condition.Value),
 			})
 		}
 	}

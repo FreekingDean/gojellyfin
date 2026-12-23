@@ -23,6 +23,25 @@ const chromeProfile = `{
 	]
 }`
 
+const rokuProfile = `{
+	"DirectPlayProfiles": [
+		{"Container": "mp4,mov,m4v", "Type": "Video", "VideoCodec": "h264,hevc", "AudioCodec": "aac,ac3"}
+	],
+	"TranscodingProfiles": [
+		{"Container": "ts", "Type": "Video", "Protocol": "hls", "MinSegments": 1, "SegmentLength": 6, "BreakOnNonKeyFrames": false}
+	],
+	"CodecProfiles": [
+		{"Type": "VideoAudio", "Codec": "aac", "Conditions": [
+			{"Condition": "LessThanEqual", "Property": "AudioChannels", "Value": 8, "IsRequired": true}
+		]},
+		{"Type": "Video", "Codec": "h264", "Conditions": [
+			{"Condition": "LessThanEqual", "Property": "Height", "Value": 1080, "IsRequired": true},
+			{"Condition": "NotEquals", "Property": "IsAnamorphic", "Value": true, "IsRequired": false},
+			{"Condition": "EqualsAny", "Property": "VideoRangeType", "Value": "SDR", "IsRequired": false}
+		]}
+	]
+}`
+
 func profileFrom(t *testing.T, raw string) api.DeviceProfile {
 	t.Helper()
 
@@ -49,6 +68,27 @@ func TestCapabilities(t *testing.T) {
 		}
 		if got := can.Profiles[1].VideoCodec; got != "h264,vp8,vp9,av1" {
 			t.Errorf("video codecs = %q, want them carried across whole", got)
+		}
+	})
+
+	t.Run("a condition written as a number is read rather than losing the whole profile", func(t *testing.T) {
+		can := capabilities(profileFrom(t, rokuProfile))
+
+		if len(can.Profiles) != 1 {
+			t.Fatalf("read %d video profiles, want 1", len(can.Profiles))
+		}
+		want := []items.Condition{
+			{Codec: "h264", Property: "Height", Verb: "LessThanEqual", Value: "1080"},
+			{Codec: "h264", Property: "IsAnamorphic", Verb: "NotEquals", Value: "true"},
+			{Codec: "h264", Property: "VideoRangeType", Verb: "EqualsAny", Value: "SDR"},
+		}
+		if len(can.Conditions) != len(want) {
+			t.Fatalf("read %d conditions, want %d: %+v", len(can.Conditions), len(want), can.Conditions)
+		}
+		for i, condition := range want {
+			if can.Conditions[i] != condition {
+				t.Errorf("condition %d = %+v, want %+v", i, can.Conditions[i], condition)
+			}
 		}
 	})
 

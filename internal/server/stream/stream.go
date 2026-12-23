@@ -429,15 +429,7 @@ func (h *Handler) item(w http.ResponseWriter, r *http.Request) (*items.Item, *it
 		return nil, nil, "", false
 	}
 
-	source := items.BestSource(sources)
-	if asked, err := uuid.Parse(r.URL.Query().Get("mediaSourceId")); err == nil {
-		source = nil
-		for _, candidate := range sources {
-			if candidate.ID == asked {
-				source = candidate
-			}
-		}
-	}
+	source := sourceNamed(r.URL.Query().Get("mediaSourceId"), item.ID, session.PlannedSourceID, sources)
 	if source == nil {
 		w.WriteHeader(http.StatusNotFound)
 		return nil, nil, "", false
@@ -449,6 +441,32 @@ func (h *Handler) item(w http.ResponseWriter, r *http.Request) (*items.Item, *it
 	}
 
 	return item, source, path, true
+}
+
+func sourceNamed(asked string, itemID uuid.UUID, planned *uuid.UUID, sources []*items.MediaSource) *items.MediaSource {
+	id, err := uuid.Parse(asked)
+	if err != nil {
+		return items.BestSource(sources)
+	}
+	if id == itemID {
+		if source := sourceByID(planned, sources); source != nil {
+			return source
+		}
+
+		return items.BestSource(sources)
+	}
+
+	return sourceByID(&id, sources)
+}
+
+func sourceByID(id *uuid.UUID, sources []*items.MediaSource) *items.MediaSource {
+	for _, candidate := range sources {
+		if id != nil && candidate.ID == *id {
+			return candidate
+		}
+	}
+
+	return nil
 }
 
 func (h *Handler) standIn(ctx context.Context, session *sessions.Session, item *items.Item) (*items.Item, error) {
