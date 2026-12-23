@@ -3,15 +3,23 @@ package shelves
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"slices"
 
 	"github.com/google/uuid"
 
 	"github.com/FreekingDean/gojellyfin/internal/items"
+	itemmodel "github.com/FreekingDean/gojellyfin/internal/store/item"
 )
 
-const editsKey = "shelf-titles"
+const (
+	editsPrefix = "shelf-titles/"
+	latestLimit = 20
+)
+
+var errProvider = errors.New("the provider's list could not be read")
 
 type Edit struct {
 	Added   []uuid.UUID `json:"added"`
@@ -30,21 +38,21 @@ type Edited struct {
 	Removed []Picked
 }
 
-func (s *Service) edits(ctx context.Context) (map[string]Edit, error) {
-	stored, err := s.settings.Configuration(ctx, editsKey)
+func (s *Service) edit(ctx context.Context, slug string) (Edit, error) {
+	stored, err := s.settings.Configuration(ctx, editsPrefix+slug)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read the shelves' titles: %w", err)
+		return Edit{}, fmt.Errorf("failed to read the titles of the %s shelf: %w", slug, err)
 	}
 
-	edits := map[string]Edit{}
+	var edit Edit
 	if stored == nil {
-		return edits, nil
+		return edit, nil
 	}
-	if err := json.Unmarshal(stored, &edits); err != nil {
-		return nil, fmt.Errorf("failed to read the shelves' titles: %w", err)
+	if err := json.Unmarshal(stored, &edit); err != nil {
+		return Edit{}, fmt.Errorf("failed to read the titles of the %s shelf: %w", slug, err)
 	}
 
-	return edits, nil
+	return edit, nil
 }
 
 func (s *Service) Edits(ctx context.Context, slug string, userID uuid.UUID) (Edited, error) {
@@ -53,11 +61,10 @@ func (s *Service) Edits(ctx context.Context, slug string, userID uuid.UUID) (Edi
 		return Edited{}, fmt.Errorf("%w: %q", ErrUnknown, slug)
 	}
 
-	edits, err := s.edits(ctx)
+	edit, err := s.edit(ctx, slug)
 	if err != nil {
 		return Edited{}, err
 	}
-	edit := edits[slug]
 
 	shelf, _, err := s.resolve(ctx, entry, items.Everyone, userID)
 	if err != nil {
@@ -88,39 +95,39 @@ func (s *Service) SaveEdit(ctx context.Context, slug string, edit Edit) error {
 		return fmt.Errorf("%w: %q", ErrUnknown, slug)
 	}
 
-	edits, err := s.edits(ctx)
-	if err != nil {
-		return err
-	}
-
 	added := distinct(edit.Added)
 	removed := slices.DeleteFunc(distinct(edit.Removed), func(id uuid.UUID) bool { return slices.Contains(added, id) })
-	if len(added) == 0 && len(removed) == 0 {
-		delete(edits, slug)
-	} else {
-		edits[slug] = Edit{Added: added, Removed: removed}
-	}
 
-	value, err := json.Marshal(edits)
+	value, err := json.Marshal(Edit{Added: added, Removed: removed})
 	if err != nil {
 		return err
 	}
 
-	return s.settings.SetConfiguration(ctx, editsKey, value)
+	return s.settings.SetConfiguration(ctx, editsPrefix+slug, value)
 }
 
 func (s *Service) edited(ctx context.Context, shelf Shelf, limit int, listed func(limit int) ([]items.Latest, error)) ([]items.Latest, error) {
-	edits, err := s.edits(ctx)
+	if limit <= 0 {
+		limit = latestLimit
+	}
+
+	edit, err := s.edit(ctx, shelf.Slug)
 	if err != nil {
 		return nil, err
 	}
-	edit := edits[shelf.Slug]
 
 	latest, err := listed(limit + len(edit.Removed) + len(edit.Added))
+	if errors.Is(err, errProvider) {
+		log.Printf("shelves: %s shows only its pinned titles, %v", shelf.Slug, err)
+	} else if err != nil {
+		return nil, err
+	}
+
+	added, err := s.catalogue.ItemsByIDs(ctx, shelf.query.Viewer, edit.Added)
 	if err != nil {
 		return nil, err
 	}
-	added, err := s.catalogue.ItemsByIDs(ctx, shelf.query.Viewer, edit.Added)
+	groups, err := s.groups(ctx, latest)
 	if err != nil {
 		return nil, err
 	}
@@ -135,13 +142,40 @@ func (s *Service) edited(ctx context.Context, shelf Shelf, limit int, listed fun
 		if len(shown) == limit {
 			break
 		}
-		if slices.Contains(edit.Removed, entry.Item.ID) || slices.Contains(edit.Added, entry.Item.ID) {
+		group := groups[entry.Item.ID]
+		if slices.ContainsFunc(group, func(id uuid.UUID) bool { return slices.Contains(edit.Removed, id) || slices.Contains(edit.Added, id) }) {
 			continue
 		}
 		shown = append(shown, entry)
 	}
 
 	return shown, nil
+}
+
+func (s *Service) groups(ctx context.Context, latest []items.Latest) (map[uuid.UUID][]uuid.UUID, error) {
+	seasons := make([]uuid.UUID, 0, len(latest))
+	for _, entry := range latest {
+		if entry.Item.Kind == itemmodel.KindEpisode && entry.Item.ParentID != nil {
+			seasons = append(seasons, *entry.Item.ParentID)
+		}
+	}
+	parents, err := s.catalogue.ItemsByIDs(ctx, items.Everyone, seasons)
+	if err != nil {
+		return nil, err
+	}
+
+	groups := make(map[uuid.UUID][]uuid.UUID, len(latest))
+	for _, entry := range latest {
+		group := []uuid.UUID{entry.Item.ID}
+		if entry.Item.ParentID != nil {
+			if season, found := parents[*entry.Item.ParentID]; found && season.ParentID != nil {
+				group = append(group, *season.ParentID)
+			}
+		}
+		groups[entry.Item.ID] = group
+	}
+
+	return groups, nil
 }
 
 func definitionFor(slug string) (definition, bool) {

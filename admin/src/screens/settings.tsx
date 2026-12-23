@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { api } from '../api';
 import type { Schemas } from '../api';
@@ -255,9 +255,12 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
   const [search, setSearch] = useState('');
   const [found, setFound] = useState<Titled[]>([]);
   const [failure, setFailure] = useState('');
+  const [busy, setBusy] = useState(false);
+  const current = useRef('');
   const shelf = shelves.find((each) => each.slug === slug);
 
   async function load(chosen: string) {
+    current.current = chosen;
     setTitles(undefined);
     setFailure('');
     if (!chosen) {
@@ -268,6 +271,9 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
       return;
     }
     const { data } = await api.GET('/GoJellyfin/Shelves/{slug}/Titles', { params: { path: { slug: chosen } } });
+    if (current.current !== chosen) {
+      return;
+    }
     if (!data) {
       setFailure('The shelf\'s titles could not be loaded.');
       return;
@@ -289,7 +295,11 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
       const { data } = await api.GET('/Items', {
         params: { query: { searchTerm: term, recursive: true, includeItemTypes: ['Movie', 'Series'], limit: 10 } },
       });
-      setFound((data?.Items ?? []).map((item) => ({ Id: item.Id ?? '', Name: item.Name ?? '', ProductionYear: item.ProductionYear })));
+      setFound(
+        (data?.Items ?? [])
+          .filter((item) => item.LocationType !== 'Virtual')
+          .map((item) => ({ Id: item.Id ?? '', Name: item.Name ?? '', ProductionYear: item.ProductionYear })),
+      );
     }, 250);
 
     return () => window.clearTimeout(timer);
@@ -300,18 +310,23 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
       setTitles(next);
       return;
     }
+    const saving = slug;
+    setBusy(true);
     const body = { Added: next.Added.map((each) => each.Id), Removed: next.Removed.map((each) => each.Id) };
-    const { response, error } = await api.PUT('/GoJellyfin/Shelves/{slug}/Titles', { params: { path: { slug } }, body });
+    const { response, error } = await api.PUT('/GoJellyfin/Shelves/{slug}/Titles', { params: { path: { slug: saving } }, body });
     if (response.ok) {
       notify('Titles saved. The shelf shows them on the next visit to the home screen.');
     } else {
       refused(error, 'The shelf\'s titles could not be saved.');
     }
-    await load(slug);
+    if (current.current === saving) {
+      await load(saving);
+    }
+    setBusy(false);
   }
 
   function add(title: Titled) {
-    if (!titles) {
+    if (!titles || busy) {
       return;
     }
     setSearch('');
@@ -319,7 +334,7 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
   }
 
   function remove(title: Titled) {
-    if (!titles) {
+    if (!titles || busy) {
       return;
     }
     const added = titles.Added.some((each) => each.Id === title.Id);
@@ -327,7 +342,7 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
   }
 
   function restore(title: Titled) {
-    if (titles) {
+    if (titles && !busy) {
       void save({ ...titles, Removed: titles.Removed.filter((each) => each.Id !== title.Id) });
     }
   }
@@ -341,7 +356,7 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
       <div class="form">
         <label>
           Shelf
-          <select value={slug} onChange={(event) => setSlug(event.currentTarget.value)}>
+          <select value={slug} disabled={busy} onChange={(event) => setSlug(event.currentTarget.value)}>
             <option value="">Pick a shelf</option>
             {shelves.map((each) => (
               <option key={each.slug} value={each.slug}>
@@ -363,7 +378,9 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
           <ul>
             {found.map((each) => (
               <li key={each.Id}>
-                <button onClick={() => add(each)}>{titled(each)}</button>
+                <button disabled={busy} onClick={() => add(each)}>
+                  {titled(each)}
+                </button>
               </li>
             ))}
           </ul>
@@ -391,7 +408,7 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
                   </span>
                 </td>
                 <td class="actions">
-                  <button onClick={() => remove(each)}>{titles.Added.some((added) => added.Id === each.Id) ? 'Unpin' : 'Remove'}</button>
+                  <button disabled={busy} onClick={() => remove(each)}>{titles.Added.some((added) => added.Id === each.Id) ? 'Unpin' : 'Remove'}</button>
                 </td>
               </tr>
             ))}
@@ -403,7 +420,9 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
                   </span>
                 </td>
                 <td class="actions">
-                  <button onClick={() => restore(each)}>Allow again</button>
+                  <button disabled={busy} onClick={() => restore(each)}>
+                    Allow again
+                  </button>
                 </td>
               </tr>
             ))}

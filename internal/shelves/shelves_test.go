@@ -581,6 +581,10 @@ func TestService_Edits(t *testing.T) {
 		Edit{Added: []uuid.UUID{ordinary}}, []string{"Ordinary"}))
 	t.Run("a title both added and removed is added", editedShelf(ctx, fixture, trendingStub{keys: []string{key("Festive")}, keyword: christmasKeyword}, december,
 		Edit{Added: []uuid.UUID{ordinary, ordinary}, Removed: []uuid.UUID{ordinary}}, []string{"Ordinary", "Festive"}))
+	t.Run("a provider that cannot answer still shows what was pinned", editedShelf(ctx, fixture, trendingStub{failed: true}, december,
+		Edit{Added: []uuid.UUID{ordinary}}, []string{"Ordinary"}))
+	t.Run("no provider at all still shows what was pinned", editedShelf(ctx, fixture, available(false), december,
+		Edit{Added: []uuid.UUID{ordinary}}, []string{"Ordinary"}))
 	t.Run("a slug nothing defines is refused", func(t *testing.T) {
 		service := newService(fixture.catalogue, available(true), stored(), december)
 		if err := service.SaveEdit(ctx, "no-such-shelf", Edit{}); !errors.Is(err, ErrUnknown) {
@@ -600,7 +604,7 @@ func editedShelf(ctx context.Context, fixture *fixture, discovery Discovery, now
 		if err != nil || len(listed) != 1 {
 			t.Fatalf("shelves = %v, %v, want Holiday Movies", listed, err)
 		}
-		latest, err := service.Latest(ctx, listed[0], 20, false)
+		latest, err := service.Latest(ctx, listed[0], 0, false)
 		if err != nil {
 			t.Fatalf("failed to read the shelf: %v", err)
 		}
