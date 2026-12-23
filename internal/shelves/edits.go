@@ -27,9 +27,12 @@ type Edit struct {
 }
 
 type Picked struct {
-	ID   uuid.UUID
-	Name string
-	Year *int32
+	ID      uuid.UUID
+	Name    string
+	Year    *int32
+	Series  string
+	Season  *int32
+	Episode *int32
 }
 
 type Edited struct {
@@ -80,12 +83,68 @@ func (s *Service) Edits(ctx context.Context, slug string, userID uuid.UUID) (Edi
 		return Edited{}, err
 	}
 
-	shown := make([]Picked, 0, len(latest))
+	records := make([]*items.Item, 0, len(latest)+len(named))
 	for _, entry := range latest {
-		shown = append(shown, picked(entry.Item))
+		records = append(records, entry.Item)
+	}
+	records = append(records, held(named, edit.Added)...)
+	records = append(records, held(named, edit.Removed)...)
+	series, err := s.seriesOf(ctx, records)
+	if err != nil {
+		return Edited{}, err
 	}
 
-	return Edited{Shown: shown, Added: pickedFrom(named, edit.Added), Removed: pickedFrom(named, edit.Removed)}, nil
+	return Edited{
+		Shown:   picked(series, records[:len(latest)]),
+		Added:   picked(series, held(named, edit.Added)),
+		Removed: picked(series, held(named, edit.Removed)),
+	}, nil
+}
+
+func (s *Service) seriesOf(ctx context.Context, records []*items.Item) (map[uuid.UUID]string, error) {
+	seasons, err := s.catalogue.ItemsByIDs(ctx, items.Everyone, episodeParents(records))
+	if err != nil {
+		return nil, err
+	}
+	seasonList := make([]*items.Item, 0, len(seasons))
+	for _, season := range seasons {
+		seasonList = append(seasonList, season)
+	}
+	shows, err := s.catalogue.ItemsByIDs(ctx, items.Everyone, parents(seasonList))
+	if err != nil {
+		return nil, err
+	}
+
+	names := make(map[uuid.UUID]string, len(records))
+	for _, record := range records {
+		if record.Kind != itemmodel.KindEpisode || record.ParentID == nil {
+			continue
+		}
+		if season, ok := seasons[*record.ParentID]; ok && season.ParentID != nil {
+			if show, ok := shows[*season.ParentID]; ok {
+				names[record.ID] = show.Name
+			}
+		}
+	}
+
+	return names, nil
+}
+
+func episodeParents(records []*items.Item) []uuid.UUID {
+	episodes := slices.DeleteFunc(slices.Clone(records), func(record *items.Item) bool { return record.Kind != itemmodel.KindEpisode })
+
+	return parents(episodes)
+}
+
+func parents(records []*items.Item) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(records))
+	for _, record := range records {
+		if record.ParentID != nil {
+			ids = append(ids, *record.ParentID)
+		}
+	}
+
+	return distinct(ids)
 }
 
 const editedLimit = 50
@@ -153,13 +212,11 @@ func (s *Service) edited(ctx context.Context, shelf Shelf, limit int, listed fun
 }
 
 func (s *Service) groups(ctx context.Context, latest []items.Latest) (map[uuid.UUID][]uuid.UUID, error) {
-	seasons := make([]uuid.UUID, 0, len(latest))
+	records := make([]*items.Item, 0, len(latest))
 	for _, entry := range latest {
-		if entry.Item.Kind == itemmodel.KindEpisode && entry.Item.ParentID != nil {
-			seasons = append(seasons, *entry.Item.ParentID)
-		}
+		records = append(records, entry.Item)
 	}
-	parents, err := s.catalogue.ItemsByIDs(ctx, items.Everyone, seasons)
+	seasons, err := s.catalogue.ItemsByIDs(ctx, items.Everyone, episodeParents(records))
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +225,7 @@ func (s *Service) groups(ctx context.Context, latest []items.Latest) (map[uuid.U
 	for _, entry := range latest {
 		group := []uuid.UUID{entry.Item.ID}
 		if entry.Item.ParentID != nil {
-			if season, found := parents[*entry.Item.ParentID]; found && season.ParentID != nil {
+			if season, found := seasons[*entry.Item.ParentID]; found && season.ParentID != nil {
 				group = append(group, *season.ParentID)
 			}
 		}
@@ -198,17 +255,27 @@ func distinct(ids []uuid.UUID) []uuid.UUID {
 	return kept
 }
 
-func picked(record *items.Item) Picked {
-	return Picked{ID: record.ID, Name: record.Name, Year: record.ProductionYear}
-}
-
-func pickedFrom(named map[uuid.UUID]*items.Item, ids []uuid.UUID) []Picked {
-	found := make([]Picked, 0, len(ids))
-	for _, id := range ids {
-		if record, ok := named[id]; ok {
-			found = append(found, picked(record))
+func picked(series map[uuid.UUID]string, records []*items.Item) []Picked {
+	titles := make([]Picked, len(records))
+	for index, record := range records {
+		titles[index] = Picked{ID: record.ID, Name: record.Name, Year: record.ProductionYear}
+		if record.Kind == itemmodel.KindEpisode {
+			titles[index].Series = series[record.ID]
+			titles[index].Season = record.ParentIndexNumber
+			titles[index].Episode = record.IndexNumber
 		}
 	}
 
-	return found
+	return titles
+}
+
+func held(named map[uuid.UUID]*items.Item, ids []uuid.UUID) []*items.Item {
+	records := make([]*items.Item, 0, len(ids))
+	for _, id := range ids {
+		if record, ok := named[id]; ok {
+			records = append(records, record)
+		}
+	}
+
+	return records
 }
