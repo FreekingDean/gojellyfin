@@ -524,7 +524,7 @@ function Resolution() {
           <b>Resolution</b> <Pill tone={on ? 'ok' : 'off'}>{on ? '1080p only' : '4K allowed'}</Pill>
         </span>
       </header>
-      <label class="check">
+      <label class="check shelf">
         <input type="checkbox" checked={on} onChange={(event) => void save(event.currentTarget.checked)} />
         <span>
           <span class="line">Turn off 4K for everyone</span>
