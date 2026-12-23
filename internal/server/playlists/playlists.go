@@ -260,6 +260,10 @@ func (s *Server) GetPlaylistUser(ctx context.Context, request api.GetPlaylistUse
 		return api.GetPlaylistUser403JSONResponse{}, nil
 	}
 
+	if access.Owner && request.UserId == auth.UserID(ctx) {
+		return api.GetPlaylistUser200JSONResponse(userPermission(&playlists.Share{UserID: request.UserId, CanEdit: true})), nil
+	}
+
 	share, err := s.playlists.ShareFor(ctx, request.PlaylistId, request.UserId)
 	if err != nil {
 		return api.GetPlaylistUser404JSONResponse{}, nil

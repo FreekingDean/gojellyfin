@@ -239,13 +239,21 @@ type Titled = Schemas['ShelfTitle'];
 const mockedTitles: Schemas['ShelfTitles'] = {
   Shown: [
     { Id: 'm2', Name: 'A Pinned Picture', ProductionYear: 2001 },
+    { Id: 'm5', Name: 'Snowed In', SeriesName: 'An Invented Show', ParentIndexNumber: 2, IndexNumber: 7 },
     { Id: 'm3', Name: 'An Invented Comedy', ProductionYear: 2010 },
   ],
-  Added: [{ Id: 'm2', Name: 'A Pinned Picture', ProductionYear: 2001 }],
+  Added: [
+    { Id: 'm2', Name: 'A Pinned Picture', ProductionYear: 2001 },
+    { Id: 'm5', Name: 'Snowed In', SeriesName: 'An Invented Show', ParentIndexNumber: 2, IndexNumber: 7 },
+  ],
   Removed: [{ Id: 'm4', Name: 'A Hidden Drama', ProductionYear: 1999 }],
 };
 
 function titled(title: Titled): string {
+  if (title.SeriesName) {
+    const numbered = title.ParentIndexNumber != null && title.IndexNumber != null ? ' S' + title.ParentIndexNumber + 'E' + title.IndexNumber : '';
+    return title.SeriesName + numbered + ' · ' + title.Name;
+  }
   return title.ProductionYear ? title.Name + ' (' + title.ProductionYear + ')' : title.Name;
 }
 
@@ -293,12 +301,19 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
     }
     const timer = window.setTimeout(async () => {
       const { data } = await api.GET('/Items', {
-        params: { query: { searchTerm: term, recursive: true, includeItemTypes: ['Movie', 'Series'], limit: 10 } },
+        params: { query: { searchTerm: term, recursive: true, includeItemTypes: ['Movie', 'Series', 'Episode'], limit: 15 } },
       });
       setFound(
         (data?.Items ?? [])
           .filter((item) => item.LocationType !== 'Virtual')
-          .map((item) => ({ Id: item.Id ?? '', Name: item.Name ?? '', ProductionYear: item.ProductionYear })),
+          .map((item) => ({
+            Id: item.Id ?? '',
+            Name: item.Name ?? '',
+            ProductionYear: item.ProductionYear,
+            SeriesName: item.Type === 'Episode' ? item.SeriesName : undefined,
+            ParentIndexNumber: item.Type === 'Episode' ? item.ParentIndexNumber : undefined,
+            IndexNumber: item.Type === 'Episode' ? item.IndexNumber : undefined,
+          })),
       );
     }, 250);
 
@@ -352,7 +367,7 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
       <header class="cardhead">
         <b>Shelf titles</b>
       </header>
-      <p class="muted small">Pin a title to a shelf, or keep one off it. A pinned title leads the row and shows even when the shelf would not have picked it. Seasonal shelves still only appear in their season.</p>
+      <p class="muted small">Pin a title or a single episode to a shelf, or keep one off it. A pinned title leads the row and shows even when the shelf would not have picked it. Seasonal shelves still only appear in their season.</p>
       <div class="form">
         <div class="field">
           <label for="shelf-titles-shelf">Shelf</label>
@@ -369,7 +384,7 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
         {shelf && titles && (
           <label>
             Add a title
-            <input placeholder="Search for a movie or a show" value={search} onInput={(event) => setSearch(event.currentTarget.value)} />
+            <input placeholder="Search for a movie, a show or an episode" value={search} onInput={(event) => setSearch(event.currentTarget.value)} />
           </label>
         )}
       </div>

@@ -2,6 +2,7 @@ package dto
 
 import (
 	"context"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -75,7 +76,9 @@ func ItemQuery(ctx context.Context, collections *libraries.Service, viewer items
 	filter(&query, auth.UserID(ctx), params)
 
 	if params.ParentId != nil {
-		if library, err := collections.Library(ctx, *params.ParentId); err == nil {
+		if library, err := collections.Library(ctx, *params.ParentId); err == nil && onlyPlaylists(params.IncludeItemTypes) {
+			query.PlaylistsFrom = &library.ID
+		} else if err == nil {
 			query.LibraryID = &library.ID
 			query.TopLevel = !apiutil.Deref(params.Recursive)
 		} else {
@@ -84,6 +87,10 @@ func ItemQuery(ctx context.Context, collections *libraries.Service, viewer items
 	}
 
 	return query
+}
+
+func onlyPlaylists(kinds *[]api.BaseItemKind) bool {
+	return slices.Equal(apiutil.Deref(kinds), []api.BaseItemKind{api.BaseItemKindPlaylist})
 }
 
 func Limit(limit *int32) *int {
