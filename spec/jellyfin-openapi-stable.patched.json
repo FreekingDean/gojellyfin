@@ -1014,6 +1014,118 @@
           }
         ]
       }
+    }, "/GoJellyfin/Shelves/{slug}/Titles": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Lists what a shelf shows now and the titles an administrator added to it or removed from it.",
+        "operationId": "GoJellyfinGetShelfTitles",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The shelf's slug."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The shelf's titles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShelfTitles"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No shelf has that slug.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "CustomAuthentication": [
+              "DefaultAuthorization",
+              "RequiresElevation"
+            ]
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Replaces the titles an administrator added to a shelf or removed from it.",
+        "operationId": "GoJellyfinUpdateShelfTitles",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The shelf's slug."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShelfTitleEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Titles saved."
+          },
+          "400": {
+            "description": "No shelf has that slug.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "CustomAuthentication": [
+              "DefaultAuthorization",
+              "RequiresElevation"
+            ]
+          }
+        ]
+      }
     }, "/GoJellyfin/SourceApiKeyVariables": {
       "get": {
         "tags": [
@@ -49186,6 +49298,80 @@
               "type": "string"
             },
             "description": "The slugs of the shelves that are on."
+          }
+        }
+      }, "ShelfTitle": {
+        "type": "object",
+        "required": [
+          "Id",
+          "Name"
+        ],
+        "properties": {
+          "Id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "Name": {
+            "type": "string"
+          },
+          "ProductionYear": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          }
+        }
+      }, "ShelfTitleEdit": {
+        "type": "object",
+        "required": [
+          "Added",
+          "Removed"
+        ],
+        "properties": {
+          "Added": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Titles always shown, in order. A title also listed as removed is added."
+          },
+          "Removed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Titles never shown."
+          }
+        }
+      }, "ShelfTitles": {
+        "type": "object",
+        "required": [
+          "Shown",
+          "Added",
+          "Removed"
+        ],
+        "properties": {
+          "Shown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShelfTitle"
+            },
+            "description": "What the shelf shows now, the added titles first, whether or not it is on or in season."
+          },
+          "Added": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShelfTitle"
+            },
+            "description": "Titles always shown, in order."
+          },
+          "Removed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShelfTitle"
+            },
+            "description": "Titles never shown."
           }
         }
       }, "Source": {

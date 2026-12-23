@@ -26,6 +26,7 @@ type Catalogue interface {
 	LastPlayed(ctx context.Context, viewer items.Viewer, userID uuid.UUID, kind items.Kind) (*items.Item, []string, error)
 	Posters(ctx context.Context, records []*items.Item, limit int) ([]*items.Image, error)
 	PlayableKeyed(ctx context.Context, viewer items.Viewer, keys []string, limit int) ([]*items.Item, error)
+	ItemsByIDs(ctx context.Context, viewer items.Viewer, ids []uuid.UUID) (map[uuid.UUID]*items.Item, error)
 }
 
 type Discovery interface {
@@ -249,13 +250,9 @@ func (s *Service) resolve(ctx context.Context, entry definition, viewer items.Vi
 }
 
 func (s *Service) listHolds(ctx context.Context, shelf Shelf) bool {
-	if !s.discovery.Enabled() {
-		return false
-	}
-
 	held, err := s.Latest(ctx, shelf, 1, false)
 	if err != nil {
-		log.Printf("shelves: leaving %s out, the provider's list could not be read: %v", shelf.Slug, err)
+		log.Printf("shelves: leaving %s out, it could not be read: %v", shelf.Slug, err)
 
 		return false
 	}
@@ -264,9 +261,13 @@ func (s *Service) listHolds(ctx context.Context, shelf Shelf) bool {
 }
 
 func (s *Service) listedLatest(ctx context.Context, shelf Shelf, limit int) ([]items.Latest, error) {
+	if !s.discovery.Enabled() {
+		return nil, nil
+	}
+
 	titles, err := s.discovery.Listed(ctx, shelf.list)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errProvider, err)
 	}
 
 	keys := make([]string, 0, len(titles))
@@ -288,16 +289,18 @@ func (s *Service) listedLatest(ctx context.Context, shelf Shelf, limit int) ([]i
 }
 
 func (s *Service) Latest(ctx context.Context, shelf Shelf, limit int, ungrouped bool) ([]items.Latest, error) {
-	if shelf.list.Kind != "" {
-		return s.listedLatest(ctx, shelf, limit)
-	}
+	return s.edited(ctx, shelf, limit, func(limit int) ([]items.Latest, error) {
+		if shelf.list.Kind != "" {
+			return s.listedLatest(ctx, shelf, limit)
+		}
 
-	query := shelf.query
-	query.Now = s.now()
-	query.Limit = limit
-	query.Ungrouped = ungrouped
+		query := shelf.query
+		query.Now = s.now()
+		query.Limit = limit
+		query.Ungrouped = ungrouped
 
-	return s.catalogue.LatestItems(ctx, query)
+		return s.catalogue.LatestItems(ctx, query)
+	})
 }
 
 func (s *Service) Card(ctx context.Context, id uuid.UUID, viewer items.Viewer, userID uuid.UUID, limit int) (Card, bool, error) {
