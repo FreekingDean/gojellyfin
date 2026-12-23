@@ -246,21 +246,24 @@ func TestService_GenreSpotlight(t *testing.T) {
 }
 
 type settings struct {
-	value json.RawMessage
+	values map[string]json.RawMessage
 }
 
 func stored(slugs ...string) *settings {
 	value, _ := json.Marshal(slugs)
 
-	return &settings{value: value}
+	return &settings{values: map[string]json.RawMessage{settingsKey: value}}
 }
 
-func (s *settings) Configuration(context.Context, string) (json.RawMessage, error) {
-	return s.value, nil
+func (s *settings) Configuration(_ context.Context, key string) (json.RawMessage, error) {
+	return s.values[key], nil
 }
 
-func (s *settings) SetConfiguration(_ context.Context, _ string, value json.RawMessage) error {
-	s.value = value
+func (s *settings) SetConfiguration(_ context.Context, key string, value json.RawMessage) error {
+	if s.values == nil {
+		s.values = map[string]json.RawMessage{}
+	}
+	s.values[key] = value
 
 	return nil
 }
@@ -561,4 +564,68 @@ var serviceCardCases = []serviceCardCase{
 	{name: "a shelf that differs per user has none without a user", enabled: []string{"hidden-gems"}, slug: "hidden-gems"},
 	{name: "a shelf that differs per user is that user's card", enabled: []string{"hidden-gems"}, slug: "hidden-gems", user: uuid.New(), want: []string{"newer", "older"}, title: "Hidden Gems", fresh: 1, found: true, personal: true},
 	{name: "a shelf that is off has none", enabled: []string{"recently-aired"}, slug: "new-releases"},
+}
+
+func TestService_Edits(t *testing.T) {
+	fixture := newFixture(t)
+	ctx := context.Background()
+	key := func(name string) string { return fixture.prefix + ":" + name }
+
+	festive := fixture.movie(t, film{name: "Festive", rating: 7, minutes: 90, genre: "Comedy"})
+	ordinary := fixture.movie(t, film{name: "Ordinary", rating: 7, minutes: 90, genre: "Comedy"})
+	december := func() time.Time { return time.Date(2026, time.December, 20, 12, 0, 0, 0, time.UTC) }
+
+	t.Run("an added title leads and a removed one is gone", editedShelf(ctx, fixture, trendingStub{keys: []string{key("Festive")}, keyword: christmasKeyword}, december,
+		Edit{Added: []uuid.UUID{ordinary}, Removed: []uuid.UUID{festive}}, []string{"Ordinary"}))
+	t.Run("a list holding nothing still shows what was added", editedShelf(ctx, fixture, trendingStub{keyword: christmasKeyword}, december,
+		Edit{Added: []uuid.UUID{ordinary}}, []string{"Ordinary"}))
+	t.Run("a title both added and removed is added", editedShelf(ctx, fixture, trendingStub{keys: []string{key("Festive")}, keyword: christmasKeyword}, december,
+		Edit{Added: []uuid.UUID{ordinary, ordinary}, Removed: []uuid.UUID{ordinary}}, []string{"Ordinary", "Festive"}))
+	t.Run("a provider that cannot answer still shows what was pinned", editedShelf(ctx, fixture, trendingStub{failed: true}, december,
+		Edit{Added: []uuid.UUID{ordinary}}, []string{"Ordinary"}))
+	t.Run("no provider at all still shows what was pinned", editedShelf(ctx, fixture, available(false), december,
+		Edit{Added: []uuid.UUID{ordinary}}, []string{"Ordinary"}))
+	t.Run("a slug nothing defines is refused", func(t *testing.T) {
+		service := newService(fixture.catalogue, available(true), stored(), december)
+		if err := service.SaveEdit(ctx, "no-such-shelf", Edit{}); !errors.Is(err, ErrUnknown) {
+			t.Errorf("err = %v, want ErrUnknown", err)
+		}
+	})
+}
+
+func editedShelf(ctx context.Context, fixture *fixture, discovery Discovery, now func() time.Time, edit Edit, want []string) func(*testing.T) {
+	return func(t *testing.T) {
+		service := newService(fixture.catalogue, discovery, stored("holiday-movies"), now)
+		if err := service.SaveEdit(ctx, "holiday-movies", edit); err != nil {
+			t.Fatalf("failed to save the edit: %v", err)
+		}
+
+		listed, err := service.Shelves(ctx, items.Everyone, fixture.userID)
+		if err != nil || len(listed) != 1 {
+			t.Fatalf("shelves = %v, %v, want Holiday Movies", listed, err)
+		}
+		latest, err := service.Latest(ctx, listed[0], 0, false)
+		if err != nil {
+			t.Fatalf("failed to read the shelf: %v", err)
+		}
+		got := make([]string, 0, len(latest))
+		for _, entry := range latest {
+			got = append(got, entry.Item.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("shelf = %v, want %v", got, want)
+		}
+
+		edited, err := service.Edits(ctx, "holiday-movies", fixture.userID)
+		if err != nil {
+			t.Fatalf("failed to read the edit: %v", err)
+		}
+		shown := make([]string, 0, len(edited.Shown))
+		for _, title := range edited.Shown {
+			shown = append(shown, title.Name)
+		}
+		if !slices.Equal(shown, want) || len(edited.Added) != 1 {
+			t.Errorf("edited shows %v and adds %v, want %v and one added", shown, edited.Added, want)
+		}
+	}
 }

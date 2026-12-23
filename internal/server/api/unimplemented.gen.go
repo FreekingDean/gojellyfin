@@ -367,6 +367,14 @@ func (Unimplemented) GoJellyfinUpdateShelves(ctx context.Context, request GoJell
 	return nil, ErrNotImplemented
 }
 
+func (Unimplemented) GoJellyfinGetShelfTitles(ctx context.Context, request GoJellyfinGetShelfTitlesRequestObject) (GoJellyfinGetShelfTitlesResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GoJellyfinUpdateShelfTitles(ctx context.Context, request GoJellyfinUpdateShelfTitlesRequestObject) (GoJellyfinUpdateShelfTitlesResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (Unimplemented) GoJellyfinListSourceApiKeyVariables(ctx context.Context, request GoJellyfinListSourceApiKeyVariablesRequestObject) (GoJellyfinListSourceApiKeyVariablesResponseObject, error) {
 	return nil, ErrNotImplemented
 }
