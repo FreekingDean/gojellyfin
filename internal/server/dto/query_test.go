@@ -1,13 +1,17 @@
 package dto
 
 import (
+	"context"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/FreekingDean/gojellyfin/internal/items"
+	"github.com/FreekingDean/gojellyfin/internal/libraries"
 	"github.com/FreekingDean/gojellyfin/internal/server/api"
 	"github.com/FreekingDean/gojellyfin/internal/server/apiutil"
+	librarymodel "github.com/FreekingDean/gojellyfin/internal/store/library"
+	"github.com/FreekingDean/gojellyfin/internal/storetest"
 )
 
 func TestFilter(t *testing.T) {
@@ -52,4 +56,54 @@ func TestFilter(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestItemQuery_Parent(t *testing.T) {
+	client := storetest.Client(t)
+	library := storetest.Library(t, client, librarymodel.CollectionTypeMovies)
+	collections := libraries.New(client)
+	other := uuid.New()
+	playlists := &[]api.BaseItemKind{api.BaseItemKindPlaylist}
+
+	for _, test := range []struct {
+		name      string
+		params    api.GetItemsParams
+		playlists *uuid.UUID
+		library   *uuid.UUID
+		parent    *uuid.UUID
+	}{
+		{
+			name:      "a library's playlists tab asks for the playlists holding its titles",
+			params:    api.GetItemsParams{ParentId: &library.ID, IncludeItemTypes: playlists, Recursive: apiutil.Ptr(true)},
+			playlists: &library.ID,
+		},
+		{
+			name:    "a library asked for its titles stays a library",
+			params:  api.GetItemsParams{ParentId: &library.ID, IncludeItemTypes: &[]api.BaseItemKind{api.BaseItemKindMovie}, Recursive: apiutil.Ptr(true)},
+			library: &library.ID,
+		},
+		{
+			name:    "playlists beside another kind stay a library",
+			params:  api.GetItemsParams{ParentId: &library.ID, IncludeItemTypes: &[]api.BaseItemKind{api.BaseItemKindPlaylist, api.BaseItemKindMovie}},
+			library: &library.ID,
+		},
+		{
+			name:   "a parent that is not a library is a parent",
+			params: api.GetItemsParams{ParentId: &other, IncludeItemTypes: playlists},
+			parent: &other,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := ItemQuery(context.Background(), collections, items.Everyone, test.params)
+
+			if !samePointee(got.PlaylistsFrom, test.playlists) || !samePointee(got.LibraryID, test.library) || !samePointee(got.ParentID, test.parent) {
+				t.Errorf("playlists = %v, library = %v, parent = %v; want %v, %v, %v",
+					got.PlaylistsFrom, got.LibraryID, got.ParentID, test.playlists, test.library, test.parent)
+			}
+		})
+	}
+}
+
+func samePointee(got, want *uuid.UUID) bool {
+	return (got == nil) == (want == nil) && (got == nil || *got == *want)
 }
