@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/FreekingDean/gojellyfin/internal/items"
 	itemmodel "github.com/FreekingDean/gojellyfin/internal/store/item"
@@ -93,9 +94,10 @@ type Service struct {
 	library  Library
 	now      func() time.Time
 
-	mutex   sync.Mutex
-	lists   map[List]listing
-	details map[uuid.UUID]detail
+	refreshes singleflight.Group
+	mutex     sync.Mutex
+	lists     map[List]listing
+	details   map[uuid.UUID]detail
 }
 
 func New(provider Provider, library *items.Service) *Service {
@@ -184,14 +186,15 @@ func (s *Service) summarised(kind items.Kind, answered []items.Metadata) []Title
 
 func (s *Service) Listed(ctx context.Context, list List) ([]Title, error) {
 	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
 	held, cached := s.lists[list]
+	s.mutex.Unlock()
 	if cached && s.now().Sub(held.fetched) < list.keptFor() {
 		return held.titles, nil
 	}
 
-	answered, err := s.pages(ctx, list)
+	refreshed, err, _ := s.refreshes.Do(list.String(), func() (any, error) {
+		return s.refresh(ctx, list)
+	})
 	if err != nil {
 		if cached {
 			log.Printf("discover: serving the last %s list, the provider did not answer: %v", list, err)
@@ -199,8 +202,20 @@ func (s *Service) Listed(ctx context.Context, list List) ([]Title, error) {
 			return held.titles, nil
 		}
 
+		return nil, err
+	}
+
+	return refreshed.([]Title), nil
+}
+
+func (s *Service) refresh(ctx context.Context, list List) ([]Title, error) {
+	answered, err := s.pages(ctx, list)
+	if err != nil {
 		return nil, fmt.Errorf("failed to read the %s list: %w", list, err)
 	}
+
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
 
 	titles := s.summarised(list.Kind, answered)
 	s.lists[list] = listing{titles: titles, fetched: s.now()}
