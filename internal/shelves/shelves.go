@@ -30,7 +30,7 @@ type Catalogue interface {
 
 type Discovery interface {
 	Enabled() bool
-	Trending(ctx context.Context, kind items.Kind) ([]discover.Title, error)
+	Listed(ctx context.Context, list discover.List) ([]discover.Title, error)
 }
 
 type Shelf struct {
@@ -38,7 +38,7 @@ type Shelf struct {
 	Slug       string
 	Name       string
 	Collection libraries.CollectionType
-	trending   items.Kind
+	list       discover.List
 	query      items.LatestQuery
 }
 
@@ -240,22 +240,22 @@ func (s *Service) resolve(ctx context.Context, entry definition, viewer items.Vi
 	}
 
 	query.Viewer = viewer
-	shelf := Shelf{ID: ID(entry.slug), Slug: entry.slug, Name: name, Collection: entry.collection, trending: entry.trending, query: query}
-	if ok && entry.trending != "" {
-		ok = s.trendingHolds(ctx, shelf)
+	shelf := Shelf{ID: ID(entry.slug), Slug: entry.slug, Name: name, Collection: entry.collection, list: entry.list, query: query}
+	if ok && entry.list.Kind != "" {
+		ok = s.listHolds(ctx, shelf)
 	}
 
 	return shelf, ok, nil
 }
 
-func (s *Service) trendingHolds(ctx context.Context, shelf Shelf) bool {
+func (s *Service) listHolds(ctx context.Context, shelf Shelf) bool {
 	if !s.discovery.Enabled() {
 		return false
 	}
 
 	held, err := s.Latest(ctx, shelf, 1, false)
 	if err != nil {
-		log.Printf("shelves: leaving %s out, what is trending could not be read: %v", shelf.Slug, err)
+		log.Printf("shelves: leaving %s out, the provider's list could not be read: %v", shelf.Slug, err)
 
 		return false
 	}
@@ -263,8 +263,8 @@ func (s *Service) trendingHolds(ctx context.Context, shelf Shelf) bool {
 	return len(held) > 0
 }
 
-func (s *Service) trended(ctx context.Context, shelf Shelf, limit int) ([]items.Latest, error) {
-	titles, err := s.discovery.Trending(ctx, shelf.trending)
+func (s *Service) listedLatest(ctx context.Context, shelf Shelf, limit int) ([]items.Latest, error) {
+	titles, err := s.discovery.Listed(ctx, shelf.list)
 	if err != nil {
 		return nil, err
 	}
@@ -288,8 +288,8 @@ func (s *Service) trended(ctx context.Context, shelf Shelf, limit int) ([]items.
 }
 
 func (s *Service) Latest(ctx context.Context, shelf Shelf, limit int, ungrouped bool) ([]items.Latest, error) {
-	if shelf.trending != "" {
-		return s.trended(ctx, shelf, limit)
+	if shelf.list.Kind != "" {
+		return s.listedLatest(ctx, shelf, limit)
 	}
 
 	query := shelf.query
@@ -338,7 +338,7 @@ func (s *Service) Card(ctx context.Context, id uuid.UUID, viewer items.Viewer, u
 		return Card{}, false, err
 	}
 
-	if shelf.trending != "" {
+	if shelf.list.Kind != "" {
 		return Card{Name: shelf.Name, Posters: posters}, true, nil
 	}
 

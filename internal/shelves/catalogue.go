@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/FreekingDean/gojellyfin/internal/discover"
 	"github.com/FreekingDean/gojellyfin/internal/items"
 	"github.com/FreekingDean/gojellyfin/internal/libraries"
 	itemmodel "github.com/FreekingDean/gojellyfin/internal/store/item"
@@ -13,6 +14,7 @@ import (
 
 const (
 	hiddenGemRating    = 7.5
+	christmasKeyword   = 207317
 	shortOnTimeMinutes = 100
 	ticksPerMinute     = int64(time.Minute / 100)
 )
@@ -39,11 +41,13 @@ var definitions = []definition{
 		MaxRunTime: ptr(shortOnTimeMinutes * ticksPerMinute),
 		Order:      items.LatestRated,
 	}),
-	seasonal("spooky-season", "Spooky Season", time.October, items.LatestQuery{
+	seasonal("spooky-season", "Spooky Season", libraries.CollectionTypeMovies, time.October, items.LatestQuery{
 		Kinds:  movies,
 		Genres: []string{"Horror"},
 		Order:  items.LatestRated,
 	}),
+	listed(seasonal("holiday-movies", "Holiday Movies", libraries.CollectionTypeMovies, time.December, items.LatestQuery{}), discover.List{Kind: itemmodel.KindMovie, Keyword: christmasKeyword}),
+	listed(seasonal("holiday-shows", "Holiday Shows", libraries.CollectionTypeTvshows, time.December, items.LatestQuery{}), discover.List{Kind: itemmodel.KindSeries, Keyword: christmasKeyword}),
 	{slug: "genre-spotlight", collection: libraries.CollectionTypeMovies, resolve: genreSpotlight},
 	{slug: "because-you-watched", collection: libraries.CollectionTypeMovies, resolve: becauseYouWatched},
 	trending("trending-movies", "Trending Movies", libraries.CollectionTypeMovies, itemmodel.KindMovie),
@@ -62,12 +66,12 @@ type definition struct {
 	title      string
 	collection libraries.CollectionType
 	resolve    resolver
-	trending   items.Kind
+	list       discover.List
 	shared     bool
 }
 
 func trending(slug, name string, collection libraries.CollectionType, kind items.Kind) definition {
-	return definition{slug: slug, title: name, collection: collection, trending: kind, shared: true, resolve: func(context.Context, Catalogue, items.Viewer, uuid.UUID, time.Time) (string, items.LatestQuery, bool, error) {
+	return definition{slug: slug, title: name, collection: collection, list: discover.List{Kind: kind}, shared: true, resolve: func(context.Context, Catalogue, items.Viewer, uuid.UUID, time.Time) (string, items.LatestQuery, bool, error) {
 		return name, items.LatestQuery{}, true, nil
 	}}
 }
@@ -85,8 +89,14 @@ func unwatched(slug, name string, collection libraries.CollectionType, query ite
 	}}
 }
 
-func seasonal(slug, name string, month time.Month, query items.LatestQuery) definition {
-	return definition{slug: slug, title: name, collection: libraries.CollectionTypeMovies, shared: true, resolve: func(_ context.Context, _ Catalogue, _ items.Viewer, _ uuid.UUID, now time.Time) (string, items.LatestQuery, bool, error) {
+func listed(entry definition, list discover.List) definition {
+	entry.list = list
+
+	return entry
+}
+
+func seasonal(slug, name string, collection libraries.CollectionType, month time.Month, query items.LatestQuery) definition {
+	return definition{slug: slug, title: name, collection: collection, shared: true, resolve: func(_ context.Context, _ Catalogue, _ items.Viewer, _ uuid.UUID, now time.Time) (string, items.LatestQuery, bool, error) {
 		return name, query, now.Month() == month, nil
 	}}
 }

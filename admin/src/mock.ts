@@ -547,6 +547,8 @@ export const shelves: Shelf[] = [
   { slug: 'hidden-gems', name: 'Hidden Gems', shows: 'Highly rated movies each person has not watched', on: false },
   { slug: 'short-on-time', name: 'Short on Time', shows: 'Short, well rated movies each person has not watched', on: false },
   { slug: 'spooky-season', name: 'Spooky Season', shows: 'Horror movies', on: false, note: 'Only in October' },
+  { slug: 'holiday-movies', name: 'Holiday Movies', shows: 'Christmas movies the library holds', on: false, note: 'Only in December' },
+  { slug: 'holiday-shows', name: 'Holiday Shows', shows: 'Christmas shows the library holds', on: false, note: 'Only in December' },
   { slug: 'genre-spotlight', name: 'Genre Spotlight', shows: 'A different genre each week', on: false },
   { slug: 'because-you-watched', name: 'Because You Watched', shows: 'Movies like one each person finished', on: false },
 ];

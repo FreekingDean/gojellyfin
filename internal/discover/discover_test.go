@@ -83,6 +83,22 @@ func (s *stubProvider) Trending(_ context.Context, kind items.Kind, page int) ([
 	return append(titles, items.Metadata{}), nil
 }
 
+func (s *stubProvider) Keyworded(_ context.Context, kind items.Kind, keyword int, page int) ([]items.Metadata, error) {
+	if page == 1 {
+		s.asked = append(s.asked, fmt.Sprintf("keyworded:%s:%d", kind, keyword))
+	}
+	if s.failing || page > 1 {
+		return nil, nil
+	}
+
+	titles := make([]items.Metadata, 0, len(s.trending))
+	for _, tmdbID := range s.trending {
+		titles = append(titles, summary(tmdbID+keyword))
+	}
+
+	return titles, nil
+}
+
 func (s *stubProvider) Search(_ context.Context, kind items.Kind, term string) ([]items.Metadata, error) {
 	s.asked = append(s.asked, "search:"+string(kind)+":"+term)
 	if s.failing {
@@ -189,6 +205,44 @@ func TestService_Trending_AsksOncePerHour(t *testing.T) {
 	}
 	if got := ids(titles); !slices.Equal(got, []uint32{700}) {
 		t.Errorf("trending with the provider down = %v, want the last list", got)
+	}
+}
+
+func TestService_Listed_KeywordedIsAskedOncePerDayApartFromTrending(t *testing.T) {
+	ctx := context.Background()
+	provider := &stubProvider{trending: []int{603}}
+	clock := &clock{at: time.Date(2026, time.December, 14, 12, 0, 0, 0, time.UTC)}
+	service := newService(provider, held{}, clock.now)
+	holiday := List{Kind: itemmodel.KindSeries, Keyword: 1000}
+
+	if _, err := service.Trending(ctx, itemmodel.KindSeries); err != nil {
+		t.Fatalf("failed to read what is trending: %v", err)
+	}
+	for range 2 {
+		titles, err := service.Listed(ctx, holiday)
+		if err != nil {
+			t.Fatalf("failed to read the keyworded list: %v", err)
+		}
+		if got := ids(titles); !slices.Equal(got, []uint32{1603}) {
+			t.Fatalf("keyworded = %v, want [1603]", got)
+		}
+		if titles[0].Key != items.SeriesKey(1603) {
+			t.Errorf("key = %q, want a series key", titles[0].Key)
+		}
+	}
+
+	clock.at = clock.at.Add(trendingFor)
+	if _, err := service.Listed(ctx, holiday); err != nil {
+		t.Fatalf("failed to read the keyworded list: %v", err)
+	}
+	clock.at = clock.at.Add(keywordedFor)
+	if _, err := service.Listed(ctx, holiday); err != nil {
+		t.Fatalf("failed to read the keyworded list: %v", err)
+	}
+
+	want := []string{"trending:Series", "keyworded:Series:1000", "keyworded:Series:1000"}
+	if got := provider.asked; !slices.Equal(got, want) {
+		t.Errorf("asked = %v, want %v", got, want)
 	}
 }
 

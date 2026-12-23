@@ -12,17 +12,20 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/FreekingDean/gojellyfin/internal/items"
 	itemmodel "github.com/FreekingDean/gojellyfin/internal/store/item"
 )
 
 const (
-	trendingFor   = time.Hour
-	trendingPages = 5
-	detailFor     = 24 * time.Hour
-	detailLimit   = 4096
-	providerKey   = "Tmdb"
+	trendingFor    = time.Hour
+	trendingPages  = 5
+	keywordedFor   = 24 * time.Hour
+	keywordedPages = 20
+	detailFor      = 24 * time.Hour
+	detailLimit    = 4096
+	providerKey    = "Tmdb"
 )
 
 type Provider interface {
@@ -30,6 +33,7 @@ type Provider interface {
 	Movie(ctx context.Context, tmdbID int) (items.Metadata, bool, error)
 	Series(ctx context.Context, tmdbID int) (items.Metadata, bool, error)
 	Trending(ctx context.Context, kind items.Kind, page int) ([]items.Metadata, error)
+	Keyworded(ctx context.Context, kind items.Kind, keyword int, page int) ([]items.Metadata, error)
 	Search(ctx context.Context, kind items.Kind, term string) ([]items.Metadata, error)
 }
 
@@ -43,6 +47,35 @@ type Title struct {
 	TmdbID   uint32
 	Key      string
 	Metadata items.Metadata
+}
+
+type List struct {
+	Kind    items.Kind
+	Keyword int
+}
+
+func (l List) String() string {
+	if l.Keyword == 0 {
+		return "trending " + string(l.Kind)
+	}
+
+	return fmt.Sprintf("%s keyworded %d", l.Kind, l.Keyword)
+}
+
+func (l List) keptFor() time.Duration {
+	if l.Keyword == 0 {
+		return trendingFor
+	}
+
+	return keywordedFor
+}
+
+func (l List) depth() int {
+	if l.Keyword == 0 {
+		return trendingPages
+	}
+
+	return keywordedPages
 }
 
 type listing struct {
@@ -61,9 +94,10 @@ type Service struct {
 	library  Library
 	now      func() time.Time
 
-	mutex    sync.Mutex
-	trending map[items.Kind]listing
-	details  map[uuid.UUID]detail
+	refreshes singleflight.Group
+	mutex     sync.Mutex
+	lists     map[List]listing
+	details   map[uuid.UUID]detail
 }
 
 func New(provider Provider, library *items.Service) *Service {
@@ -75,7 +109,7 @@ func newService(provider Provider, library Library, now func() time.Time) *Servi
 		provider: provider,
 		library:  library,
 		now:      now,
-		trending: map[items.Kind]listing{},
+		lists:    map[List]listing{},
 		details:  map[uuid.UUID]detail{},
 	}
 }
@@ -85,7 +119,7 @@ func (s *Service) Enabled() bool {
 }
 
 func (s *Service) Trending(ctx context.Context, kind items.Kind) ([]Title, error) {
-	return s.listed(ctx, kind)
+	return s.Listed(ctx, List{Kind: kind})
 }
 
 func (s *Service) Search(ctx context.Context, kind items.Kind, term string, limit int) ([]Title, error) {
@@ -150,41 +184,62 @@ func (s *Service) summarised(kind items.Kind, answered []items.Metadata) []Title
 	return titles
 }
 
-func (s *Service) listed(ctx context.Context, kind items.Kind) ([]Title, error) {
+func (s *Service) Listed(ctx context.Context, list List) ([]Title, error) {
 	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	held, cached := s.trending[kind]
-	if cached && s.now().Sub(held.fetched) < trendingFor {
+	held, cached := s.lists[list]
+	s.mutex.Unlock()
+	if cached && s.now().Sub(held.fetched) < list.keptFor() {
 		return held.titles, nil
 	}
 
-	answered, err := s.pages(ctx, kind)
+	refreshed, err, _ := s.refreshes.Do(list.String(), func() (any, error) {
+		return s.refresh(ctx, list)
+	})
 	if err != nil {
 		if cached {
-			log.Printf("discover: serving the last trending %s list, the provider did not answer: %v", kind, err)
+			log.Printf("discover: serving the last %s list, the provider did not answer: %v", list, err)
 
 			return held.titles, nil
 		}
 
-		return nil, fmt.Errorf("failed to read what is trending: %w", err)
+		return nil, err
 	}
 
-	titles := s.summarised(kind, answered)
-	s.trending[kind] = listing{titles: titles, fetched: s.now()}
+	return refreshed.([]Title), nil
+}
+
+func (s *Service) refresh(ctx context.Context, list List) ([]Title, error) {
+	answered, err := s.pages(ctx, list)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the %s list: %w", list, err)
+	}
+
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	titles := s.summarised(list.Kind, answered)
+	s.lists[list] = listing{titles: titles, fetched: s.now()}
 
 	return titles, nil
 }
 
-func (s *Service) pages(ctx context.Context, kind items.Kind) ([]items.Metadata, error) {
+func (s *Service) page(ctx context.Context, list List, page int) ([]items.Metadata, error) {
+	if list.Keyword == 0 {
+		return s.provider.Trending(ctx, list.Kind, page)
+	}
+
+	return s.provider.Keyworded(ctx, list.Kind, list.Keyword, page)
+}
+
+func (s *Service) pages(ctx context.Context, list List) ([]items.Metadata, error) {
 	var answered []items.Metadata
-	for page := 1; page <= trendingPages; page++ {
-		listed, err := s.provider.Trending(ctx, kind, page)
+	for page := 1; page <= list.depth(); page++ {
+		listed, err := s.page(ctx, list, page)
 		if err != nil {
 			if page == 1 {
 				return nil, err
 			}
-			log.Printf("discover: keeping %d pages of trending %s, page %d did not answer: %v", page-1, kind, page, err)
+			log.Printf("discover: keeping %d pages of %s, page %d did not answer: %v", page-1, list, page, err)
 
 			break
 		}
