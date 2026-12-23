@@ -195,6 +195,8 @@ export function Settings() {
         </div>
       </Card>
 
+      <ShelfTitles shelves={shelves} />
+
       <Resolution />
 
       <Override />
@@ -229,6 +231,186 @@ export function Settings() {
         <Keys />
       </div>
     </Page>
+  );
+}
+
+type Titled = Schemas['ShelfTitle'];
+
+const mockedTitles: Schemas['ShelfTitles'] = {
+  Shown: [
+    { Id: 'm2', Name: 'A Pinned Picture', ProductionYear: 2001 },
+    { Id: 'm3', Name: 'An Invented Comedy', ProductionYear: 2010 },
+  ],
+  Added: [{ Id: 'm2', Name: 'A Pinned Picture', ProductionYear: 2001 }],
+  Removed: [{ Id: 'm4', Name: 'A Hidden Drama', ProductionYear: 1999 }],
+};
+
+function titled(title: Titled): string {
+  return title.ProductionYear ? title.Name + ' (' + title.ProductionYear + ')' : title.Name;
+}
+
+function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
+  const [slug, setSlug] = useState('');
+  const [titles, setTitles] = useState<Schemas['ShelfTitles'] | undefined>();
+  const [search, setSearch] = useState('');
+  const [found, setFound] = useState<Titled[]>([]);
+  const [failure, setFailure] = useState('');
+  const shelf = shelves.find((each) => each.slug === slug);
+
+  async function load(chosen: string) {
+    setTitles(undefined);
+    setFailure('');
+    if (!chosen) {
+      return;
+    }
+    if (mock.mocked) {
+      setTitles(mockedTitles);
+      return;
+    }
+    const { data } = await api.GET('/GoJellyfin/Shelves/{slug}/Titles', { params: { path: { slug: chosen } } });
+    if (!data) {
+      setFailure('The shelf\'s titles could not be loaded.');
+      return;
+    }
+    setTitles(data);
+  }
+
+  useEffect(() => {
+    void load(slug);
+  }, [slug]);
+
+  useEffect(() => {
+    const term = search.trim();
+    if (term.length < 2 || mock.mocked) {
+      setFound([]);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      const { data } = await api.GET('/Items', {
+        params: { query: { searchTerm: term, recursive: true, includeItemTypes: ['Movie', 'Series'], limit: 10 } },
+      });
+      setFound((data?.Items ?? []).map((item) => ({ Id: item.Id ?? '', Name: item.Name ?? '', ProductionYear: item.ProductionYear })));
+    }, 250);
+
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  async function save(next: Schemas['ShelfTitles']) {
+    if (mock.mocked) {
+      setTitles(next);
+      return;
+    }
+    const body = { Added: next.Added.map((each) => each.Id), Removed: next.Removed.map((each) => each.Id) };
+    const { response, error } = await api.PUT('/GoJellyfin/Shelves/{slug}/Titles', { params: { path: { slug } }, body });
+    if (response.ok) {
+      notify('Titles saved. The shelf shows them on the next visit to the home screen.');
+    } else {
+      refused(error, 'The shelf\'s titles could not be saved.');
+    }
+    await load(slug);
+  }
+
+  function add(title: Titled) {
+    if (!titles) {
+      return;
+    }
+    setSearch('');
+    void save({ ...titles, Added: [...titles.Added.filter((each) => each.Id !== title.Id), title], Removed: titles.Removed.filter((each) => each.Id !== title.Id) });
+  }
+
+  function remove(title: Titled) {
+    if (!titles) {
+      return;
+    }
+    const added = titles.Added.some((each) => each.Id === title.Id);
+    void save({ ...titles, Added: titles.Added.filter((each) => each.Id !== title.Id), Removed: added ? titles.Removed : [...titles.Removed, title] });
+  }
+
+  function restore(title: Titled) {
+    if (titles) {
+      void save({ ...titles, Removed: titles.Removed.filter((each) => each.Id !== title.Id) });
+    }
+  }
+
+  return (
+    <Card class="shelftitles">
+      <header class="cardhead">
+        <b>Shelf titles</b>
+      </header>
+      <p class="muted small">Pin a title to a shelf, or keep one off it. A pinned title leads the row and shows even when the shelf would not have picked it. Seasonal shelves still only appear in their season.</p>
+      <div class="form">
+        <label>
+          Shelf
+          <select value={slug} onChange={(event) => setSlug(event.currentTarget.value)}>
+            <option value="">Pick a shelf</option>
+            {shelves.map((each) => (
+              <option key={each.slug} value={each.slug}>
+                {each.name}
+                {each.on ? '' : ' (off)'}
+              </option>
+            ))}
+          </select>
+        </label>
+        {shelf && titles && (
+          <label>
+            Add a title
+            <input placeholder="Search for a movie or a show" value={search} onInput={(event) => setSearch(event.currentTarget.value)} />
+          </label>
+        )}
+      </div>
+      {found.length > 0 && (
+        <div class="picker">
+          <ul>
+            {found.map((each) => (
+              <li key={each.Id}>
+                <button onClick={() => add(each)}>{titled(each)}</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {failure && (
+        <p class="failure" role="alert">
+          {failure}
+        </p>
+      )}
+      {shelf && !titles && !failure && <p class="muted">Loading…</p>}
+      {shelf && titles && (
+        <table class="rows plain">
+          <tbody>
+            {titles.Shown.length === 0 && (
+              <tr>
+                <td class="muted">The shelf has nothing on it right now.</td>
+              </tr>
+            )}
+            {titles.Shown.map((each) => (
+              <tr key={each.Id}>
+                <td>
+                  <span class="line">
+                    {titled(each)} {titles.Added.some((added) => added.Id === each.Id) && <Pill tone="ok">Pinned</Pill>}
+                  </span>
+                </td>
+                <td class="actions">
+                  <button onClick={() => remove(each)}>{titles.Added.some((added) => added.Id === each.Id) ? 'Unpin' : 'Remove'}</button>
+                </td>
+              </tr>
+            ))}
+            {titles.Removed.map((each) => (
+              <tr key={each.Id}>
+                <td>
+                  <span class="line muted">
+                    {titled(each)} <Pill tone="off">Kept off</Pill>
+                  </span>
+                </td>
+                <td class="actions">
+                  <button onClick={() => restore(each)}>Allow again</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
   );
 }
 
