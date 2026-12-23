@@ -409,7 +409,8 @@ button.bad {
   grid-column: 1 / -1;
 }
 
-.spaced {
+.spaced,
+section > .card + .card {
   margin-top: 14px;
 }
 
@@ -758,6 +759,10 @@ label.shelf > span {
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+
+.resolution label.shelf .line {
+  white-space: normal;
 }
 
 label.shelf input {
