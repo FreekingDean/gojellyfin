@@ -742,6 +742,13 @@ table.rows.folders {
   gap: 4px 18px;
 }
 
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+}
+
 label.shelf {
   align-items: flex-start;
   min-width: 0;

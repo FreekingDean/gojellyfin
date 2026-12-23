@@ -354,9 +354,9 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
       </header>
       <p class="muted small">Pin a title to a shelf, or keep one off it. A pinned title leads the row and shows even when the shelf would not have picked it. Seasonal shelves still only appear in their season.</p>
       <div class="form">
-        <label>
-          Shelf
-          <select value={slug} disabled={busy} onChange={(event) => setSlug(event.currentTarget.value)}>
+        <div class="field">
+          <label for="shelf-titles-shelf">Shelf</label>
+          <select id="shelf-titles-shelf" value={slug} disabled={busy} onChange={(event) => setSlug(event.currentTarget.value)}>
             <option value="">Pick a shelf</option>
             {shelves.map((each) => (
               <option key={each.slug} value={each.slug}>
@@ -365,7 +365,7 @@ function ShelfTitles({ shelves }: { shelves: Shelf[] }) {
               </option>
             ))}
           </select>
-        </label>
+        </div>
         {shelf && titles && (
           <label>
             Add a title
