@@ -215,6 +215,33 @@ func TestServer(t *testing.T) {
 	t.Run("permissions", permissions2())
 
 	t.Run("bogus shares are refused", bogusSharesAreRefused())
+
+	t.Run("the owner can edit", theOwnerCanEdit())
+}
+
+func theOwnerCanEdit() func(*testing.T) {
+	return func(t *testing.T) {
+		fixture := newFixture(t)
+
+		playlistID := fixture.create(t, api.CreatePlaylistDto{Name: "Owned"})
+		ownerID := auth.UserID(fixture.owner)
+
+		response, err := fixture.server.GetPlaylistUser(fixture.owner, api.GetPlaylistUserRequestObject{
+			PlaylistId: playlistID,
+			UserId:     ownerID,
+		})
+		if err != nil {
+			t.Fatalf("failed to query the owner's permissions: %v", err)
+		}
+
+		permission, ok := response.(api.GetPlaylistUser200JSONResponse)
+		if !ok {
+			t.Fatalf("GetPlaylistUser returned %T, want a 200", response)
+		}
+		if *permission.UserId != ownerID || !*permission.CanEdit {
+			t.Errorf("permission = %+v, want the owner able to edit", permission)
+		}
+	}
 }
 
 func bogusSharesAreRefused() func(*testing.T) {

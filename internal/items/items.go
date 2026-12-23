@@ -15,6 +15,8 @@ import (
 	itemmodel "github.com/FreekingDean/gojellyfin/internal/store/item"
 	librarymembership "github.com/FreekingDean/gojellyfin/internal/store/libraryitem"
 	playlistmodel "github.com/FreekingDean/gojellyfin/internal/store/playlist"
+	entrymodel "github.com/FreekingDean/gojellyfin/internal/store/playlistentry"
+	sharemodel "github.com/FreekingDean/gojellyfin/internal/store/playlistshare"
 	"github.com/FreekingDean/gojellyfin/internal/store/predicate"
 	datamodel "github.com/FreekingDean/gojellyfin/internal/store/useritemdata"
 	"github.com/FreekingDean/gojellyfin/internal/transcode"
@@ -264,16 +266,17 @@ func (s *Service) ItemsNeedingMetadata(ctx context.Context, kinds []Kind, force 
 type ItemQuery struct {
 	Viewer Viewer
 
-	LibraryID    *uuid.UUID
-	ParentID     *uuid.UUID
-	TopLevel     bool
-	Kinds        []Kind
-	ExcludeKinds []Kind
-	MediaTypes   []MediaType
-	IDs          []uuid.UUID
-	ArtistIDs    []uuid.UUID
-	AlbumIDs     []uuid.UUID
-	SearchTerm   string
+	LibraryID     *uuid.UUID
+	PlaylistsFrom *uuid.UUID
+	ParentID      *uuid.UUID
+	TopLevel      bool
+	Kinds         []Kind
+	ExcludeKinds  []Kind
+	MediaTypes    []MediaType
+	IDs           []uuid.UUID
+	ArtistIDs     []uuid.UUID
+	AlbumIDs      []uuid.UUID
+	SearchTerm    string
 
 	NameStartsWith          string
 	NameStartsWithOrGreater string
@@ -306,7 +309,11 @@ var sortFields = map[string][]string{
 }
 
 func (s *Service) QueryItems(ctx context.Context, query ItemQuery) ([]*Item, int, error) {
-	items := s.query(query.Viewer).Where(query.structure()...).Where(query.names()...).Where(query.marks()...)
+	items := s.query(query.Viewer).
+		Where(query.structure()...).
+		Where(query.names()...).
+		Where(query.marks()...).
+		Where(query.playlists()...)
 
 	total, err := items.Clone().Count(ctx)
 	if err != nil {
@@ -389,6 +396,27 @@ func (query ItemQuery) names() []predicate.Item {
 	}
 	if query.NameLessThan != "" {
 		where = append(where, itemmodel.SortNameLT(sorted(query.NameLessThan)))
+	}
+
+	return where
+}
+
+func (query ItemQuery) playlists() []predicate.Item {
+	where := []predicate.Item{}
+	if query.PlaylistsFrom != nil {
+		where = append(where, itemmodel.KindEQ(itemmodel.KindPlaylist), itemmodel.HasPlaylistWith(
+			playlistmodel.HasEntriesWith(entrymodel.HasItemWith(inLibrary(*query.PlaylistsFrom))),
+		))
+	}
+	if query.User != uuid.Nil {
+		where = append(where, itemmodel.Or(
+			itemmodel.KindNEQ(itemmodel.KindPlaylist),
+			itemmodel.HasPlaylistWith(playlistmodel.Or(
+				playlistmodel.OwnerID(query.User),
+				playlistmodel.OpenAccess(true),
+				playlistmodel.HasSharesWith(sharemodel.UserID(query.User)),
+			)),
+		))
 	}
 
 	return where
